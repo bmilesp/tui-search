@@ -7,6 +7,7 @@ tui-search is built strict bottom-up so every step yields a runnable terminal ap
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -23,127 +24,162 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Foundation
+
 **Goal**: A runnable 3-pane TUI shell with focus switching, window resize, a friendly ripgrep-missing message, and the Miami-1984 Theme to Styles factory injected into every pane.
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
 **Requirements**: UI-03, THM-01
 **Success Criteria** (what must be TRUE):
+
   1. User can launch the app and see a 3-pane layout (search bar, results, preview) styled with the Miami-1984 theme.
   2. User can switch focus between panes (Tab/Shift+Tab) and the focused pane shows a distinct themed border.
   3. The layout reflows correctly when the terminal window is resized.
   4. With ripgrep absent from PATH, the app shows a clear error with OS-specific install guidance instead of a blank or cryptic failure.
   5. No pane references raw colors — all styling comes from the injected Styles built from the active Theme.
+
 **Plans**: 4 plans
 
 Plans:
+**Wave 1**
+
 - [ ] 01-01-PLAN.md — Scaffold Go module + pinned charm.land v2 stack (go 1.25), Wave 0 RED test stubs (teatest/v2)
 - [ ] 01-02-PLAN.md — Miami-1984 Theme + NewStyles factory + gradient help-bar helper + no-raw-hex guard (THM-01/SC-5)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 01-03-PLAN.md — Root AppModel (v2 View()/focus FSM/resize fan-out) + 3 styled pane shells + gradient help bar (SC-1/2/3/5)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
 - [ ] 01-04-PLAN.md — Pre-TUI ripgrep gate (UI-03) + XDG config-path seam + main() wiring (SC-4)
 
 ### Phase 2: Search Core
+
 **Goal**: Users can run a query across all workspace folders and watch results stream in incrementally, filtered by globs and shaped by case/word/regex toggles, navigable by keyboard.
 **Mode:** mvp
 **Depends on**: Phase 1
 **Requirements**: SRCH-01, SRCH-02, SRCH-03, SRCH-04, SRCH-05, SRCH-06, SRCH-07, SRCH-08, SRCH-09, UI-01
 **Success Criteria** (what must be TRUE):
+
   1. User can enter a query, press Enter, and see matching results grouped by file appear incrementally while the UI stays responsive (spinner animates).
   2. User can toggle case-sensitive, whole-word, and regex modes and see results change accordingly.
   3. User can enter space-delimited include globs and exclude globs (file and folder names) and results respect them VS Code style.
   4. User sees live match and file counts, and a truncation banner appears on broad queries that exceed the result cap without OOM or freeze.
   5. User can navigate the results list entirely by keyboard and select a specific match.
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 02-01: search service — build `rg --json` args via []string + `--` separator, stream NDJSON, handle text/bytes variants and byte offsets, context cancellation
 - [ ] 02-02: Search bar component — query + include/exclude glob fields with sub-focus, option toggle bar (case/word/regex)
 - [ ] 02-03: Results list — virtualized/capped grouped tree, incremental streaming updates, match/file counts, keyboard navigation + truncation banner
 
 ### Phase 3: Preview Pane
+
 **Goal**: Selecting a result shows a syntax-highlighted preview of the file, scrolled to and centered on the matched line with surrounding context.
 **Mode:** mvp
 **Depends on**: Phase 2
 **Requirements**: PRV-01, PRV-02
 **Success Criteria** (what must be TRUE):
+
   1. User can select a result and see the file rendered with syntax highlighting that follows the active theme.
   2. The preview centers on the matched line with surrounding context lines visible.
   3. The matched text is highlighted distinctly so it remains legible over any syntax color.
   4. Opening a large or minified file does not freeze the UI (highlighting is viewport-only and runs in a command).
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 03-01: Preview viewport component + file load via tea.Cmd, center-on-match scroll with context
 - [ ] 03-02: Chroma lazy viewport-only highlighting with per-file lexer cache + theme-aware match highlight
 
 ### Phase 4: Workspace Persistence
+
 **Goal**: Users can manage the folders searched and have their workspace (folders, globs, theme, history) autosave and restore across launches without an explicit save action.
 **Mode:** mvp
 **Depends on**: Phase 2
 **Requirements**: WS-01, WS-02, WS-03, PERS-01, PERS-02, PERS-03
 **Success Criteria** (what must be TRUE):
+
   1. User can add a folder to the workspace, remove a folder, and view the current list of folders.
   2. Workspace state autosaves after changes without the user invoking a save command.
   3. Saved state includes folders, include/exclude globs, active theme, and recent search/replace history.
   4. On relaunch the app restores the last-used workspace state, and a corrupt config file falls back to defaults instead of crashing.
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 04-01: workspace/config services — TOML schema, debounced atomic writes to XDG dir, schema validation + fallback
 - [ ] 04-02: Folder management UI (add/remove/list) + query/replace history ring buffer + restore-on-launch wiring
 
 ### Phase 5: Replace Engine
+
 **Goal**: Users can safely find & replace within one file or across many — previewing a diff, toggling individual matches, confirming, applying atomically, and undoing the last batch — with zero silent data loss.
 **Mode:** mvp
 **Depends on**: Phase 3
 **Requirements**: RPL-01, RPL-02, RPL-03, RPL-04, RPL-05, RPL-06, RPL-07
 **Success Criteria** (what must be TRUE):
+
   1. User can run find & replace within a single file and across multiple files and see a diff preview of all pending replacements with match and file counts.
   2. User can toggle individual matches or whole files in or out of the replace batch before applying.
   3. No replacement is written until the user explicitly confirms, and the applied bytes match the preview exactly (preview==apply equivalence).
   4. Replacements are written atomically and preserve file encoding, line endings, and permissions; a file changed on disk since preview is detected and skipped with a warning (TOCTOU guard).
   5. User can undo the last applied replace batch and the original file contents (exact bytes) are restored.
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 05-01: replace service — derive replacements from `rg --json -r`, byte-splice strategy, preview==apply equivalence
 - [ ] 05-02: Diff confirm dialog — go-udiff preview, per-match/per-file toggle, explicit confirm gate
 - [ ] 05-03: Atomic batch apply (renameio) with metadata preservation, TOCTOU mtime/hash guard, partial-failure handling
 - [ ] 05-04: Undo journal — original-byte snapshots at apply time, atomic restore, clobber-protection on undo
 
 ### Phase 6: Inline Editing + Mouse Polish
+
 **Goal**: Users can edit the focused file directly in the preview pane and save it safely, and can use the mouse to focus panes and scroll.
 **Mode:** mvp
 **Depends on**: Phase 5
 **Requirements**: PRV-03, UI-02
 **Success Criteria** (what must be TRUE):
+
   1. User can enter edit mode in the preview pane, modify the focused file, and save changes via an atomic write.
   2. After an inline edit, stale match/replace offsets are invalidated so a subsequent replace cannot corrupt the file.
   3. User can click a pane to focus it and scroll the results list and preview with the mouse wheel.
   4. Mouse focus and scroll work across the primary target terminals and the text-selection tradeoff is documented.
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 06-01: Preview edit mode (Bubbles textarea) -> atomic write-back -> match cache invalidation
 - [ ] 06-02: Bubble Tea v2 mouse handling — click-to-focus + scroll, cross-terminal verification
 
 ### Phase 7: Theming Extensions + Named Workspaces
+
 **Goal**: Users can switch themes at runtime (built-in and custom), and create, name, and switch between multiple saved workspaces.
 **Mode:** mvp
 **Depends on**: Phase 4
 **Requirements**: THM-02, THM-03, THM-04, WS-04, WS-05
 **Success Criteria** (what must be TRUE):
+
   1. User can switch between multiple built-in themes at runtime and the whole UI restyles immediately (caches invalidated).
   2. User can drop a custom theme file (TOML/JSON) in the config directory and select it; a malformed theme falls back to default instead of crashing.
   3. User can create and name a new workspace and switch between saved workspaces, each restoring its own folders, globs, theme, and history.
+
 **Plans**: TBD
 **UI hint**: yes
 
 Plans:
+
 - [ ] 07-01: Runtime theme switching + theme picker dialog + additional built-in themes + cache invalidation
 - [ ] 07-02: Custom theme file loader (TOML/JSON) with schema validation and safe fallback
 - [ ] 07-03: Named workspace manager — create/name/switch dialog on the proven persistence layer

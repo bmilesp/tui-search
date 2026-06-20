@@ -527,7 +527,7 @@ func NewStyles(t Theme) Styles {
 | A3 | Reading `/etc/os-release` ID/ID_LIKE is only a tie-breaker; PATH probing of PM binaries is the primary signal | Code Examples (detectInstaller) | Low — PATH presence is the strongest correctness signal; os-release only refines ordering. This is explicitly Claude's-discretion per D-12/D-13. |
 | A4 | Exact Miami-1984 hex values (`#0d0a14`, `#b794f6`, `#7dd3fc`, sunset stops) | Code Examples (Miami1984) | Low by design — CONTEXT D-04/D-06 mark hex as "starting points, not contractual"; tune for legibility. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Lip Gloss v2 canvas/compositor vs JoinHorizontal/JoinVertical for the 3-pane layout (D-01)**
    - What we know: Both exist in v2.0.4 — `JoinHorizontal/JoinVertical/Place` (string composition) and `NewLayer`/canvas (absolute positioning) `[VERIFIED: join.go, layer.go]`.
