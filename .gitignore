@@ -1,0 +1,16 @@
+# Built binaries
+/tui-search
+
+# Go test binaries
+*.test
+
+# Test/coverage output
+*.out
+coverage.*
+
+# Editor/OS cruft
+.DS_Store
+*.swp
+
+# NOTE: go.sum is intentionally NOT ignored — it MUST be committed
+# for supply-chain integrity (threat T-01-SC).
