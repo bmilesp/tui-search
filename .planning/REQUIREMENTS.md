@@ -94,13 +94,46 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| (to be filled by roadmapper) | — | Pending |
+| THM-01 | Phase 1 | Pending |
+| UI-03 | Phase 1 | Pending |
+| SRCH-01 | Phase 2 | Pending |
+| SRCH-02 | Phase 2 | Pending |
+| SRCH-03 | Phase 2 | Pending |
+| SRCH-04 | Phase 2 | Pending |
+| SRCH-05 | Phase 2 | Pending |
+| SRCH-06 | Phase 2 | Pending |
+| SRCH-07 | Phase 2 | Pending |
+| SRCH-08 | Phase 2 | Pending |
+| SRCH-09 | Phase 2 | Pending |
+| UI-01 | Phase 2 | Pending |
+| PRV-01 | Phase 3 | Pending |
+| PRV-02 | Phase 3 | Pending |
+| WS-01 | Phase 4 | Pending |
+| WS-02 | Phase 4 | Pending |
+| WS-03 | Phase 4 | Pending |
+| PERS-01 | Phase 4 | Pending |
+| PERS-02 | Phase 4 | Pending |
+| PERS-03 | Phase 4 | Pending |
+| RPL-01 | Phase 5 | Pending |
+| RPL-02 | Phase 5 | Pending |
+| RPL-03 | Phase 5 | Pending |
+| RPL-04 | Phase 5 | Pending |
+| RPL-05 | Phase 5 | Pending |
+| RPL-06 | Phase 5 | Pending |
+| RPL-07 | Phase 5 | Pending |
+| PRV-03 | Phase 6 | Pending |
+| UI-02 | Phase 6 | Pending |
+| THM-02 | Phase 7 | Pending |
+| THM-03 | Phase 7 | Pending |
+| THM-04 | Phase 7 | Pending |
+| WS-04 | Phase 7 | Pending |
+| WS-05 | Phase 7 | Pending |
 
 **Coverage:**
 - v1 requirements: 34 total
-- Mapped to phases: 0 (pending roadmap)
-- Unmapped: 34 ⚠️
+- Mapped to phases: 34 (100%)
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-06-19*
-*Last updated: 2026-06-19 after initial definition*
+*Last updated: 2026-06-19 after roadmap creation*
