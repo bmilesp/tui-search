@@ -13,12 +13,26 @@ type Styles struct {
 	HelpBar     lipgloss.Style
 }
 
-// NewStyles builds the per-pane Styles from a Theme.
+// NewStyles builds the per-pane Styles from a Theme. This is the single place
+// (alongside theme.go) where palette colors are turned into concrete
+// lipgloss.Style values; panes consume the result and never reference raw hex
+// (SC-5).
 //
-// UNIMPLEMENTED: Wave 0 RED stub. Plan 02 fills in the real factory (base
-// fg/bg, rounded borders, distinct focused/blurred BorderForeground, help bar).
-// Returning zero-value styles makes focused/blurred borders identical, so
-// TestNewStylesDistinctBorders fails by design until plan 02.
+// Base sets the body Foreground (FgText) on the BgCharcoal Background. The
+// focused and blurred pane styles are both derived from one rounded-bordered
+// base and differ ONLY in BorderForeground — focused gets AccentLavender, blurred
+// gets BorderMuted (D-08) — with no foreground/background/dim difference
+// (D-09, no content dimming). HelpBar is the Base style; its signature sunset
+// gradient is applied per-rune at render time via GradientHelpBar (D-07/D-10).
 func NewStyles(t Theme) Styles {
-	return Styles{theme: t}
+	base := lipgloss.NewStyle().Foreground(t.FgText).Background(t.BgCharcoal)
+	// One bordered base so focused/blurred can only diverge on border color (D-09).
+	pane := base.Border(lipgloss.RoundedBorder())
+	return Styles{
+		theme:       t,
+		Base:        base,
+		FocusedPane: pane.BorderForeground(t.AccentLavender), // bright accent (D-08)
+		BlurredPane: pane.BorderForeground(t.BorderMuted),    // muted gray-purple (D-08)
+		HelpBar:     base,                                    // gradient applied at render (D-10)
+	}
 }
