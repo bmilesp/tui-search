@@ -42,7 +42,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 Plans:
 **Wave 1**
 
-- [ ] 01-01-PLAN.md — Scaffold Go module + pinned charm.land v2 stack (go 1.25), Wave 0 RED test stubs (teatest/v2)
+- [x] 01-01-PLAN.md — Scaffold Go module + pinned charm.land v2 stack (go 1.25), Wave 0 RED test stubs (teatest/v2)
 - [ ] 01-02-PLAN.md — Miami-1984 Theme + NewStyles factory + gradient help-bar helper + no-raw-hex guard (THM-01/SC-5)
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -191,7 +191,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundation | 0/4 | Not started | - |
+| 1. Foundation | 1/4 | In Progress|  |
 | 2. Search Core | 0/3 | Not started | - |
 | 3. Preview Pane | 0/2 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |

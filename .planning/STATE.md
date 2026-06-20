@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 1 UI-SPEC approved
-last_updated: "2026-06-20T04:39:16.925Z"
-last_activity: 2026-06-20 -- Phase 01 execution started
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-06-20T04:48:49.357Z"
+last_activity: 2026-06-20
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 4
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 ## Current Position
 
 Phase: 01 (foundation) — EXECUTING
-Plan: 1 of 4
-Status: Executing Phase 01
-Last activity: 2026-06-20 -- Phase 01 execution started
+Plan: 2 of 4
+Status: Ready to execute
+Last activity: 2026-06-20
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [███░░░░░░░] 25%
 
 ## Performance Metrics
 
@@ -52,6 +52,7 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: —
 
 *Updated after each plan completion*
+| Phase 01 P01 | 5m | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -63,6 +64,8 @@ Recent decisions affecting current work:
 - [Roadmap]: 7-phase strict bottom-up build order from research (Foundation → Search → Preview → Persistence → Replace → Inline+Mouse → Theming+Workspaces).
 - [Roadmap]: Replace Engine kept as one indivisible phase (diff + atomic write + snapshot undo + TOCTOU guard) — data-safety constraint.
 - [Roadmap]: Bubble Tea v2 pinned day-1; Theme→Styles factory wired before any pane to avoid hardcoded-color retrofit.
+- [Phase ?]: [01-01]: Pinned charm.land v2 stack on a go 1.25.0 toolchain (GOTOOLCHAIN=go1.25.11 to fetch a concrete patch); go.sum committed for supply-chain integrity.
+- [Phase ?]: [01-01]: Wave 0 RED baseline established — preflight/theme/app stub seams + teatest/v2 tests fail for unimplemented behavior; plans 02-04 implement against these signatures.
 
 ### Pending Todos
 
@@ -89,6 +92,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-20T04:20:02.925Z
-Stopped at: Phase 1 UI-SPEC approved
-Resume file: .planning/phases/01-foundation/01-UI-SPEC.md
+Last session: 2026-06-20T04:48:40.034Z
+Stopped at: Completed 01-01-PLAN.md
+Resume file: None

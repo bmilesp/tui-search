@@ -45,7 +45,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Theming
 
-- [ ] **THM-01**: App ships with a Miami-1984 default theme
+- [x] **THM-01**: App ships with a Miami-1984 default theme
 - [ ] **THM-02**: App ships with additional built-in switchable themes
 - [ ] **THM-03**: User can switch themes at runtime and the whole UI restyles
 - [ ] **THM-04**: User can add custom themes via theme files (TOML/JSON) in the config directory
@@ -60,7 +60,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [ ] **UI-01**: User can drive the entire app via the keyboard
 - [ ] **UI-02**: User can use the mouse to focus panes, scroll, and select results
-- [ ] **UI-03**: App detects missing ripgrep and shows a clear error with install guidance
+- [x] **UI-03**: App detects missing ripgrep and shows a clear error with install guidance
 
 ## v2 Requirements
 
@@ -94,8 +94,8 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| THM-01 | Phase 1 | Pending |
-| UI-03 | Phase 1 | Pending |
+| THM-01 | Phase 1 | Complete |
+| UI-03 | Phase 1 | Complete |
 | SRCH-01 | Phase 2 | Pending |
 | SRCH-02 | Phase 2 | Pending |
 | SRCH-03 | Phase 2 | Pending |
