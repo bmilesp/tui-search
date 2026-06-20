@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
+status: verifying
 stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-06-20T05:00:32.532Z"
+last_updated: "2026-06-20T05:04:26.957Z"
 last_activity: 2026-06-20
 progress:
   total_phases: 7
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 4
-  completed_plans: 3
-  percent: 0
+  completed_plans: 4
+  percent: 14
 ---
 
 # Project State
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 
 Phase: 01 (foundation) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-06-20
 
-Progress: [████████░░] 75%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -55,6 +55,7 @@ Progress: [████████░░] 75%
 | Phase 01 P01 | 5m | 3 tasks | 11 files |
 | Phase 01-foundation P02 | 6min | 2 tasks | 2 files |
 | Phase 01 P03 | 4min | 3 tasks | 10 files |
+| Phase 01 P04 | 6min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -69,6 +70,7 @@ Recent decisions affecting current work:
 - [Phase ?]: [01-01]: Pinned charm.land v2 stack on a go 1.25.0 toolchain (GOTOOLCHAIN=go1.25.11 to fetch a concrete patch); go.sum committed for supply-chain integrity.
 - [Phase ?]: [01-01]: Wave 0 RED baseline established — preflight/theme/app stub seams + teatest/v2 tests fail for unimplemented behavior; plans 02-04 implement against these signatures.
 - [Phase ?]: [01-03]: Root AppModel Walking-Skeleton — Focus FSM + WindowSizeMsg fan-out + gradient help bar; 3 styled pane shells consume injected Styles only (SC-5); app tests SC-1/2/3 GREEN.
+- [Phase ?]: [01-04]: ripgrep pre-flight gate (UI-03) runs at the plain terminal before tea.NewProgram (D-11); missing rg prints all install commands + optional [y/N] confirmed install; non-TTY/decline/failure exits non-zero. XDG config-path seam via adrg/xdg (path only; persistence Phase 4).
 
 ### Pending Todos
 
@@ -95,6 +97,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-20T05:00:27.722Z
+Last session: 2026-06-20T05:04:15.044Z
 Stopped at: Completed 01-01-PLAN.md
 Resume file: None
