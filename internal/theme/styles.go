@@ -1,6 +1,10 @@
 package theme
 
-import "charm.land/lipgloss/v2"
+import (
+	"strings"
+
+	"charm.land/lipgloss/v2"
+)
 
 // Styles holds the concrete lipgloss.Style values built from a Theme. Panes
 // consume these injected values and never reference raw hex (SC-5). Focused vs
@@ -35,4 +39,38 @@ func NewStyles(t Theme) Styles {
 		BlurredPane: pane.BorderForeground(t.BorderMuted),    // muted gray-purple (D-08)
 		HelpBar:     base,                                    // gradient applied at render (D-10)
 	}
+}
+
+// GradientHelpBar renders text with the signature Miami-1984 sunset gradient —
+// a per-rune pink→purple→cyan ramp (D-07). It is the ONLY place the gradient
+// appears: ambient branding on the bottom help bar, deliberately decoupled from
+// focus (which is shown by border color per D-08). It is NOT a pane or focus
+// style (D-10).
+//
+// width is the cell budget for the ramp (typically the help-bar width). The ramp
+// is computed once with lipgloss.Blend1D over the three sunset stops and each
+// rune of text is painted with its corresponding stop's Foreground color. When
+// text is longer than the ramp, trailing runes hold the final (cyan) stop. A
+// non-positive width (or empty text) returns text unchanged so callers never
+// crash on a zero-size layout (e.g. the minimum-size guard).
+func (s Styles) GradientHelpBar(text string, width int) string {
+	runes := []rune(text)
+	if width < 1 || len(runes) == 0 {
+		return text
+	}
+
+	stops := lipgloss.Blend1D(width, s.theme.SunsetPink, s.theme.SunsetPurple, s.theme.SunsetCyan)
+	if len(stops) == 0 {
+		return text
+	}
+
+	var b strings.Builder
+	for i, r := range runes {
+		idx := i
+		if idx > len(stops)-1 {
+			idx = len(stops) - 1
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(stops[idx]).Render(string(r)))
+	}
+	return b.String()
 }
