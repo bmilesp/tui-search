@@ -33,13 +33,13 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The layout reflows correctly when the terminal window is resized.
   4. With ripgrep absent from PATH, the app shows a clear error with OS-specific install guidance instead of a blank or cryptic failure.
   5. No pane references raw colors — all styling comes from the injected Styles built from the active Theme.
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 01-01: Scaffold Go module, pin charm.land v2 stack (Bubble Tea/Lip Gloss/Bubbles), establish tea.Cmd I/O discipline
-- [ ] 01-02: Root AppModel with focus state machine, window-size fan-out, 3-pane layout composition
-- [ ] 01-03: Theme struct + Styles factory + embedded Miami-1984 built-in, injected through all panes
-- [ ] 01-04: XDG config path resolution and ripgrep PATH discovery with friendly missing-rg message
+- [ ] 01-01-PLAN.md — Scaffold Go module + pinned charm.land v2 stack (go 1.25), Wave 0 RED test stubs (teatest/v2)
+- [ ] 01-02-PLAN.md — Miami-1984 Theme + NewStyles factory + gradient help-bar helper + no-raw-hex guard (THM-01/SC-5)
+- [ ] 01-03-PLAN.md — Root AppModel (v2 View()/focus FSM/resize fan-out) + 3 styled pane shells + gradient help bar (SC-1/2/3/5)
+- [ ] 01-04-PLAN.md — Pre-TUI ripgrep gate (UI-03) + XDG config-path seam + main() wiring (SC-4)
 
 ### Phase 2: Search Core
 **Goal**: Users can run a query across all workspace folders and watch results stream in incrementally, filtered by globs and shaped by case/word/regex toggles, navigable by keyboard.
