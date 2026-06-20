@@ -47,7 +47,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 01-03-PLAN.md — Root AppModel (v2 View()/focus FSM/resize fan-out) + 3 styled pane shells + gradient help bar (SC-1/2/3/5)
+- [x] 01-03-PLAN.md — Root AppModel (v2 View()/focus FSM/resize fan-out) + 3 styled pane shells + gradient help bar (SC-1/2/3/5)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -191,7 +191,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundation | 2/4 | In Progress|  |
+| 1. Foundation | 3/4 | In Progress|  |
 | 2. Search Core | 0/3 | Not started | - |
 | 3. Preview Pane | 0/2 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |
