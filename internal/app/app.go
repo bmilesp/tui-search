@@ -42,13 +42,3 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() tea.View {
 	return tea.NewView("")
 }
-
-// computeLayout returns the left-column and preview widths for a given terminal
-// size, targeting a ~30/70 split (D-02, SC-3) with no horizontal overflow.
-//
-// UNIMPLEMENTED: Wave 0 RED stub. Plan 03 implements the real split (subtracting
-// border thickness, clamping leftPct). Returning zeros makes TestLayoutSplit
-// fail by design until then.
-func computeLayout(width, height int) (leftW, rightW int) {
-	return 0, 0
-}

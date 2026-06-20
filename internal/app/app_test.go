@@ -66,17 +66,60 @@ func TestFocusCycle(t *testing.T) {
 	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 }
 
-// SC-3: WindowSizeMsg reflows to a ~30/70 split. computeLayout is implemented in
-// plan 03; the test asserts the left column is ~30% of width with no overflow.
+// SC-3: WindowSizeMsg reflows to a ~30/70 split. computeLayout is a pure function
+// returning the pane rectangles plus a too-small guard flag. The table asserts the
+// 30/70 split, the no-overflow invariant, the leftPct clamp (20–60%), and the
+// minimum-size guard (~60×15).
 func TestLayoutSplit(t *testing.T) {
-	const w, h = 100, 40
-	leftW, rightW := computeLayout(w, h)
+	t.Run("30/70 split with no overflow", func(t *testing.T) {
+		const w, h = 100, 40
+		lay := computeLayout(w, h, 30)
 
-	if leftW+rightW > w {
-		t.Fatalf("layout overflow: left(%d)+right(%d) > width(%d)", leftW, rightW, w)
-	}
-	// ~30% left column (allow a few cols of slack for borders/rounding).
-	if leftW < 25 || leftW > 35 {
-		t.Fatalf("left column = %d, want ~30%% of %d (25..35)", leftW, w)
-	}
+		if lay.TooSmall {
+			t.Fatalf("100x40 should not trip the min-size guard")
+		}
+		if lay.LeftWidth+lay.RightWidth > w {
+			t.Fatalf("layout overflow: left(%d)+right(%d) > width(%d)", lay.LeftWidth, lay.RightWidth, w)
+		}
+		// ~30% left column (allow a few cols of slack for borders/rounding).
+		if lay.LeftWidth < 25 || lay.LeftWidth > 35 {
+			t.Fatalf("left column = %d, want ~30%% of %d (25..35)", lay.LeftWidth, w)
+		}
+		// Body + help row must not exceed the terminal height.
+		if lay.BodyHeight+lay.HelpHeight > h {
+			t.Fatalf("vertical overflow: body(%d)+help(%d) > height(%d)", lay.BodyHeight, lay.HelpHeight, h)
+		}
+		// Inner (content) dimensions account for the border (2 cols / 2 rows).
+		if lay.LeftInnerWidth != lay.LeftWidth-2 {
+			t.Fatalf("left inner width = %d, want LeftWidth-2 = %d", lay.LeftInnerWidth, lay.LeftWidth-2)
+		}
+		if lay.RightInnerWidth != lay.RightWidth-2 {
+			t.Fatalf("right inner width = %d, want RightWidth-2 = %d", lay.RightInnerWidth, lay.RightWidth-2)
+		}
+	})
+
+	t.Run("leftPct clamps to 20..60", func(t *testing.T) {
+		const w, h = 100, 40
+		low := computeLayout(w, h, 5)  // below clamp → 20%
+		high := computeLayout(w, h, 95) // above clamp → 60%
+		if low.LeftWidth < 18 || low.LeftWidth > 22 {
+			t.Fatalf("leftPct=5 clamped low: LeftWidth=%d, want ~20%% (18..22)", low.LeftWidth)
+		}
+		if high.LeftWidth < 58 || high.LeftWidth > 62 {
+			t.Fatalf("leftPct=95 clamped high: LeftWidth=%d, want ~60%% (58..62)", high.LeftWidth)
+		}
+	})
+
+	t.Run("min-size guard trips below ~60x15", func(t *testing.T) {
+		for _, c := range []struct{ w, h int }{{40, 40}, {100, 10}, {30, 8}} {
+			lay := computeLayout(c.w, c.h, 30)
+			if !lay.TooSmall {
+				t.Fatalf("computeLayout(%d,%d) should trip the min-size guard", c.w, c.h)
+			}
+		}
+		// Exactly at/above the floor must NOT trip.
+		if computeLayout(60, 15, 30).TooSmall {
+			t.Fatalf("computeLayout(60,15) should be large enough (not too small)")
+		}
+	})
 }
