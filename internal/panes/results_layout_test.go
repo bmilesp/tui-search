@@ -16,7 +16,9 @@ import (
 func newTestResults() Results {
 	s := theme.NewStyles(theme.Miami1984())
 	r := NewResults(s)
-	r.SetWidth(40)
+	// Wide enough that single-line copy (banner / empty-state / error) is not
+	// soft-wrapped across cells, so substring assertions stay contiguous.
+	r.SetWidth(80)
 	r.SetHeight(20)
 	return r
 }
