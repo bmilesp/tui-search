@@ -77,7 +77,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1)*
 
-- [ ] 02-02-PLAN.md — MVP slice: Enter→stream→virtualized grouped results, epoch/cancel + spinner, live counts, 2000 cap + truncation banner, keyboard nav/expand/select, Paths seam
+- [x] 02-02-PLAN.md — MVP slice: Enter→stream→virtualized grouped results, epoch/cancel + spinner, live counts, 2000 cap + truncation banner, keyboard nav/expand/select, Paths seam
 
 **Wave 3** *(blocked on Wave 2)*
 
@@ -199,7 +199,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
-| 2. Search Core | 1/3 | In Progress|  |
+| 2. Search Core | 2/3 | In Progress|  |
 | 3. Preview Pane | 0/2 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
