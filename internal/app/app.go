@@ -275,7 +275,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, m.keys.Submit):
-		return m.rerunSearch()
+		// Guard the empty query (WR-04): BuildArgs("") makes rg match every line,
+		// flooding to the 2000-cap on any large tree. Mirror afterControlChange.
+		return m.afterControlChange()
 
 	case key.Matches(msg, m.keys.SubFocusDown):
 		m.searchbar.NextSubFocus()

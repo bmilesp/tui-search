@@ -152,6 +152,25 @@ func TestNoRerunOnEmptyQuery(t *testing.T) {
 	}
 }
 
+// TestSubmitEmptyQueryDoesNotSearch: pressing Enter with an empty query must NOT
+// launch rg (WR-04) — BuildArgs("") would make rg match every line and flood the
+// 2000-cap. A non-empty query Enter must still launch.
+func TestSubmitEmptyQueryDoesNotSearch(t *testing.T) {
+	d := newToggleDriver(t)
+	// No query typed: Enter must be a no-op for searching.
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if d.runs != 0 {
+		t.Fatalf("Enter with an empty query must not start a search; runs=%d", d.runs)
+	}
+
+	// A real query makes Enter launch as before.
+	d.typeQuery("foo")
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if d.runs != 1 {
+		t.Fatalf("Enter with a non-empty query must start exactly one search; runs=%d", d.runs)
+	}
+}
+
 // TestSubFocusDownInsideSearchBar: ↓ moves sub-focus inside the search bar
 // without leaving the pane; Tab still leaves to the next pane.
 func TestSubFocusDownInsideSearchBar(t *testing.T) {
