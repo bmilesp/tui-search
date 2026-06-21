@@ -31,7 +31,8 @@ findings:
   warning: 4
   info: 3
   total: 7
-status: issues_found
+status: resolved
+resolution: All 7 findings fixed in commits 01dedf0, cc7e626, e94f97a, 08e9808/9dd8888, 622ef69, b5ba41f. build/vet/test green.
 ---
 
 # Phase 02: Code Review Report
