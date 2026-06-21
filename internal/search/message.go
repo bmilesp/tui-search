@@ -105,7 +105,7 @@ func (a arbitraryData) decode() string {
 			return string(b)
 		}
 	}
-	return a.Text
+	return "" // both fields empty, or Bytes present but invalid base64
 }
 
 // rgData is the inner "data" object across message types (RESEARCH §"Code Examples").
