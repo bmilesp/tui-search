@@ -38,8 +38,9 @@ func (f Focus) Prev() Focus { return (f + focusCount - 1) % focusCount }
 
 // searchBarHeight is the outer height (border included) reserved for the search
 // bar at the top of the left column; the results list fills the remaining left
-// height. Three labeled textinput fields + the rounded border fit in this budget.
-const searchBarHeight = 8
+// height. Three labeled textinput fields (6 rows) + the 1-row toggle bar added in
+// Plan 02-03 + the rounded border (2 rows) = 9.
+const searchBarHeight = 9
 
 // Model is the root application model. It owns focus, window dimensions, the
 // search epoch/cancel/stream state, and a spinner; it fans resize events out to
