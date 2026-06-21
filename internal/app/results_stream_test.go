@@ -49,6 +49,10 @@ func (d *driver) pump(ch chan tea.Msg) {
 
 func (d *driver) view() string { return d.m.View().Content }
 
+// setQuery seeds the query field so a subsequent Enter actually launches a run
+// (Submit now guards the empty query — WR-04).
+func (d *driver) setQuery(q string) { d.m.searchbar.SetQuery(q) }
+
 // cannedChannel pre-fills a bounded channel with an epoch-stamped two-file
 // stream terminated by a summary, then returns it ready for the pump.
 func cannedChannel(epoch int) chan tea.Msg {
@@ -72,6 +76,7 @@ func cannedChannel(epoch int) chan tea.Msg {
 // file headers, match rows, and the finalized live count header (SRCH-02/06).
 func TestEnterStreamsResults(t *testing.T) {
 	d := newDriver(t)
+	d.setQuery("Alpha")
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // submit → epoch becomes 1
 
 	ch := cannedChannel(1)
@@ -94,6 +99,7 @@ func TestEnterStreamsResults(t *testing.T) {
 // begin stamped with the OLD epoch must not introduce a row in the new run.
 func TestStaleEpochDropped(t *testing.T) {
 	d := newDriver(t)
+	d.setQuery("Alpha")
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // epoch 1
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // epoch 2
 
@@ -136,6 +142,7 @@ func cannedCapChannel(epoch int) chan tea.Msg {
 // truncation banner (WR-01) — not "0 matches" (IN-03 end-to-end coverage).
 func TestCapTriggeredCancelShowsCapCount(t *testing.T) {
 	d := newDriver(t)
+	d.setQuery("x")
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // epoch 1
 
 	ch := cannedCapChannel(1)
@@ -157,6 +164,7 @@ func TestCapTriggeredCancelShowsCapCount(t *testing.T) {
 // rg exit 2 surfaces the stderr first line inline in the results body (P2-D13).
 func TestErrorStateRendersInline(t *testing.T) {
 	d := newDriver(t)
+	d.setQuery("foo[")
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // epoch 1
 
 	ch := make(chan tea.Msg, 2)

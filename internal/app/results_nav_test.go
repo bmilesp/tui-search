@@ -39,6 +39,7 @@ func TestQLiteralWhileTyping(t *testing.T) {
 // Down then Enter on the results pane selects the match under the cursor.
 func TestResultsNavSelectsMatch(t *testing.T) {
 	d := newDriver(t)
+	d.setQuery("Alpha")
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // submit → epoch 1
 
 	ch := cannedChannel(1)
