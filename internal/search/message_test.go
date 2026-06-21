@@ -16,12 +16,12 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decodeLine begin: %v", err)
 		}
-		b, ok := v.(beginMsg)
+		b, ok := v.(BeginMsg)
 		if !ok {
-			t.Fatalf("expected beginMsg, got %T", v)
+			t.Fatalf("expected BeginMsg, got %T", v)
 		}
-		if b.path != "a.go" {
-			t.Fatalf("begin path = %q, want a.go", b.path)
+		if b.Path != "a.go" {
+			t.Fatalf("begin path = %q, want a.go", b.Path)
 		}
 	})
 
@@ -31,14 +31,14 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decodeLine match: %v", err)
 		}
-		batch, ok := v.(matchBatchMsg)
+		batch, ok := v.(MatchBatchMsg)
 		if !ok {
-			t.Fatalf("expected matchBatchMsg, got %T", v)
+			t.Fatalf("expected MatchBatchMsg, got %T", v)
 		}
-		if len(batch.matches) != 1 {
-			t.Fatalf("expected 1 match, got %d", len(batch.matches))
+		if len(batch.Matches) != 1 {
+			t.Fatalf("expected 1 match, got %d", len(batch.Matches))
 		}
-		m := batch.matches[0]
+		m := batch.Matches[0]
 		if m.Path != "a.go" || m.LineNumber != 1 {
 			t.Fatalf("match meta wrong: %+v", m)
 		}
@@ -59,11 +59,11 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decodeLine bytes match: %v", err)
 		}
-		batch, ok := v.(matchBatchMsg)
+		batch, ok := v.(MatchBatchMsg)
 		if !ok {
-			t.Fatalf("expected matchBatchMsg, got %T", v)
+			t.Fatalf("expected MatchBatchMsg, got %T", v)
 		}
-		m := batch.matches[0]
+		m := batch.Matches[0]
 		if m.Line != string(raw) {
 			t.Fatalf("decoded line = %q, want %q", m.Line, string(raw))
 		}
@@ -78,11 +78,11 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decodeLine end: %v", err)
 		}
-		e, ok := v.(endMsg)
+		e, ok := v.(EndMsg)
 		if !ok {
-			t.Fatalf("expected endMsg, got %T", v)
+			t.Fatalf("expected EndMsg, got %T", v)
 		}
-		if e.path != "a.go" || e.matches != 3 {
+		if e.Path != "a.go" || e.Matches != 3 {
 			t.Fatalf("end = %+v, want path a.go matches 3", e)
 		}
 	})
@@ -93,12 +93,12 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decodeLine summary: %v", err)
 		}
-		s, ok := v.(summaryMsg)
+		s, ok := v.(SummaryMsg)
 		if !ok {
-			t.Fatalf("expected summaryMsg, got %T", v)
+			t.Fatalf("expected SummaryMsg, got %T", v)
 		}
-		if s.matches != 7 {
-			t.Fatalf("summary matches = %d, want 7", s.matches)
+		if s.Matches != 7 {
+			t.Fatalf("summary matches = %d, want 7", s.Matches)
 		}
 	})
 
