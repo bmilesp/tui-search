@@ -67,14 +67,21 @@ Plans:
   4. User sees live match and file counts, and a truncation banner appears on broad queries that exceed the result cap without OOM or freeze.
   5. User can navigate the results list entirely by keyboard and select a specific match.
 
-**Plans**: TBD
+**Plans**: 3 plans
 **UI hint**: yes
 
 Plans:
+**Wave 1**
 
-- [ ] 02-01: search service — build `rg --json` args via []string + `--` separator, stream NDJSON, handle text/bytes variants and byte offsets, context cancellation
-- [ ] 02-02: Search bar component — query + include/exclude glob fields with sub-focus, option toggle bar (case/word/regex)
-- [ ] 02-03: Results list — virtualized/capped grouped tree, incremental streaming updates, match/file counts, keyboard navigation + truncation banner
+- [ ] 02-01-PLAN.md — search engine: pure `rg --json` argv builder (flag/glob mapping), typed NDJSON decode (text+base64), epoch-streaming service via []string argv, byte→rune match highlight, new theme.Styles roles
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 02-02-PLAN.md — MVP slice: Enter→stream→virtualized grouped results, epoch/cancel + spinner, live counts, 2000 cap + truncation banner, keyboard nav/expand/select, Paths seam
+
+**Wave 3** *(blocked on Wave 2)*
+
+- [ ] 02-03-PLAN.md — search controls: sub-focus FSM, case/word/regex toggle bar, space-delimited include/exclude glob fields, toggles/globs threaded into BuildArgs with re-run on change
 
 ### Phase 3: Preview Pane
 
@@ -192,7 +199,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
-| 2. Search Core | 0/3 | Not started | - |
+| 2. Search Core | 0/3 | Planned | - |
 | 3. Preview Pane | 0/2 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
