@@ -14,19 +14,23 @@ import (
 	"tui-search/internal/theme"
 )
 
-// subFocus is the search bar's internal sub-focus FSM: which control inside the
-// (single bordered) search-bar pane currently receives input. It wraps
+// SubFocusPos is the search bar's internal sub-focus FSM (subFocus): which control
+// inside the (single bordered) search-bar pane currently receives input. It wraps
 // query → include → exclude → toggleBar (P2-D15). The sub-focus is signalled ONLY
 // by the active field's lavender label (FieldLabelActive) — never by a border
 // change or content dimming (P2-D15; the pane border stays the sole PANE focus
-// signal, D-08).
-type subFocus int
+// signal, D-08). It is exported so the app layer can route ↑/↓ and toggle-bar keys
+// by position without re-deriving the FSM.
+type SubFocusPos int
+
+// subFocus is an in-package alias used throughout this file for the sub-focus FSM.
+type subFocus = SubFocusPos
 
 const (
-	subQuery subFocus = iota
-	subInclude
-	subExclude
-	subToggleBar
+	SubQuery SubFocusPos = iota
+	SubInclude
+	SubExclude
+	SubToggleBar
 	subFocusCount // sentinel — number of sub-focus positions
 )
 
@@ -76,7 +80,7 @@ func NewSearchBar(s theme.Styles) SearchBar {
 		query:   mk("Search…"),
 		include: mk("Include: e.g. *.go src/"),
 		exclude: mk("Exclude: e.g. *_test.go vendor/"),
-		sub:     subQuery,
+		sub:     SubQuery,
 	}
 	b.query.Focus()
 	return b
@@ -130,13 +134,13 @@ func (b *SearchBar) setSubFocus(f subFocus) {
 	b.include.Blur()
 	b.exclude.Blur()
 	switch f {
-	case subQuery:
+	case SubQuery:
 		b.query.Focus()
-	case subInclude:
+	case SubInclude:
 		b.include.Focus()
-	case subExclude:
+	case SubExclude:
 		b.exclude.Focus()
-	case subToggleBar:
+	case SubToggleBar:
 		// no textinput focused; activeToggle drives ←/→ + space.
 	}
 }
@@ -174,13 +178,13 @@ func (b *SearchBar) FlipFocusedToggle() {
 func (b *SearchBar) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	switch b.sub {
-	case subQuery:
+	case SubQuery:
 		b.query, cmd = b.query.Update(msg)
-	case subInclude:
+	case SubInclude:
 		b.include, cmd = b.include.Update(msg)
-	case subExclude:
+	case SubExclude:
 		b.exclude, cmd = b.exclude.Update(msg)
-	case subToggleBar:
+	case SubToggleBar:
 		// no-op: the toggle bar consumes ←/→/space via the app, not text input.
 	}
 	return cmd
@@ -219,11 +223,11 @@ func (b *SearchBar) SetHeight(h int) { b.height = h }
 func (b SearchBar) View(focused bool) string {
 	rows := lipgloss.JoinVertical(
 		lipgloss.Left,
-		b.label("Query", subQuery),
+		b.label("Query", SubQuery),
 		b.query.View(),
-		b.label("Include", subInclude),
+		b.label("Include", SubInclude),
 		b.include.View(),
-		b.label("Exclude", subExclude),
+		b.label("Exclude", SubExclude),
 		b.exclude.View(),
 		b.toggleBarView(),
 	)

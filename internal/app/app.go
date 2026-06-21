@@ -64,8 +64,13 @@ type Model struct {
 	inFlight    bool               // a search is currently streaming
 	paths       []string           // search roots seam (default ["."], Phase 4 fills)
 
-	selected   search.Match // last Enter-selected match (SRCH-07)
+	selected    search.Match // last Enter-selected match (SRCH-07)
 	hasSelected bool
+
+	// startSearchFn is the rg-launch seam (defaults to search.StartSearch). Tests
+	// inject a capture func so the built argv can be asserted with NO real rg
+	// subprocess spawned (mirrors the search package's injectable runRG seam).
+	startSearchFn func(ctx context.Context, epoch int, args []string) tea.Cmd
 }
 
 // New constructs the root Model with the injected Styles (single source of
@@ -86,16 +91,17 @@ func New(s theme.Styles, paths []string) Model {
 	}
 
 	return Model{
-		leftPct:   defaultLeftPct,
-		focus:     FocusSearchBar,
-		styles:    s,
-		keys:      newKeyMap(),
-		help:      h,
-		searchbar: panes.NewSearchBar(s),
-		results:   panes.NewResults(s),
-		preview:   panes.NewPreview(s),
-		spinner:   sp,
-		paths:     paths,
+		leftPct:       defaultLeftPct,
+		focus:         FocusSearchBar,
+		styles:        s,
+		keys:          newKeyMap(),
+		help:          h,
+		searchbar:     panes.NewSearchBar(s),
+		results:       panes.NewResults(s),
+		preview:       panes.NewPreview(s),
+		spinner:       sp,
+		paths:         paths,
+		startSearchFn: search.StartSearch,
 	}
 }
 
@@ -209,12 +215,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch m.focus {
 	case FocusSearchBar:
-		if key.Matches(msg, m.keys.Submit) {
-			return m.startSearch()
-		}
-		// Forward every other key to the query field so `q` is literal (P2-D19).
-		cmd := m.searchbar.Update(msg)
-		return m, cmd
+		return m.handleSearchBarKey(msg)
 
 	case FocusResults:
 		switch {
@@ -250,9 +251,95 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 }
 
-// startSearch begins a fresh run: bump the epoch, cancel any prior context,
-// reset the results to in-flight, and launch the rg stream + spinner tick.
-func (m *Model) startSearch() (tea.Model, tea.Cmd) {
+// handleSearchBarKey routes a keypress while the search bar is focused (P2-D15/16):
+//   - ↑/↓ move the internal sub-focus among query/include/exclude/toggle bar
+//     (the PANE focus and border are unchanged — sub-focus shows via the lavender
+//     label only);
+//   - Alt+C/W/R flip case/word/regex from anywhere in the search bar;
+//   - when the toggle bar is the sub-focus, ←/→ move among the toggles and space
+//     flips the focused one;
+//   - Enter submits; every other key forwards to the sub-focused textinput so the
+//     right field receives input and `q` stays literal (P2-D19).
+//
+// Toggling a mode or editing a glob re-runs the search when a non-empty query
+// exists (UI-SPEC "re-runs on change if a query exists"); otherwise the state is
+// updated without searching.
+func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, m.keys.Submit):
+		return m.rerunSearch()
+
+	case key.Matches(msg, m.keys.SubFocusDown):
+		m.searchbar.NextSubFocus()
+		return m, nil
+	case key.Matches(msg, m.keys.SubFocusUp):
+		m.searchbar.PrevSubFocus()
+		return m, nil
+
+	case key.Matches(msg, m.keys.ToggleCase):
+		m.searchbar.ToggleCase()
+		return m.afterControlChange()
+	case key.Matches(msg, m.keys.ToggleWord):
+		m.searchbar.ToggleWord()
+		return m.afterControlChange()
+	case key.Matches(msg, m.keys.ToggleRegex):
+		m.searchbar.ToggleRegex()
+		return m.afterControlChange()
+	}
+
+	// Toggle-bar sub-focus: ←/→ move among toggles, space flips the focused one.
+	if m.searchbar.SubFocus() == panes.SubToggleBar {
+		switch {
+		case key.Matches(msg, m.keys.ExpandCollapse) && msg.String() == "left":
+			m.searchbar.MoveToggleLeft()
+			return m, nil
+		case key.Matches(msg, m.keys.ExpandCollapse) && msg.String() == "right":
+			m.searchbar.MoveToggleRight()
+			return m, nil
+		case key.Matches(msg, m.keys.ExpandCollapse) && msg.String() == "space":
+			m.searchbar.FlipFocusedToggle()
+			return m.afterControlChange()
+		}
+	}
+
+	// Forward every other key to the sub-focused field so `q` is literal (P2-D19).
+	// A glob edit re-runs the search when a query exists (UI-SPEC re-run on change).
+	typeCmd := m.searchbar.Update(msg)
+	if onGlobField(m.searchbar.SubFocus()) && m.searchbar.Query() != "" {
+		launch := m.launchSearch()
+		return m, tea.Batch(typeCmd, launch)
+	}
+	return m, typeCmd
+}
+
+// onGlobField reports whether the sub-focus is one of the two glob fields, where
+// an edit should re-run the search.
+func onGlobField(f panes.SubFocusPos) bool {
+	return f == panes.SubInclude || f == panes.SubExclude
+}
+
+// afterControlChange re-runs the search when a non-empty query exists, else just
+// keeps the updated toggle state. It is the shared tail for the toggle actions.
+func (m Model) afterControlChange() (tea.Model, tea.Cmd) {
+	if m.searchbar.Query() == "" {
+		return m, nil // state updated; nothing to search yet
+	}
+	return m.rerunSearch()
+}
+
+// rerunSearch begins a fresh run and returns the (model, launch-cmd) pair for the
+// tea runtime. It is the public-shaped wrapper around launchSearch used by Submit
+// and the toggle actions.
+func (m *Model) rerunSearch() (tea.Model, tea.Cmd) {
+	launch := m.launchSearch()
+	return *m, launch
+}
+
+// launchSearch bumps the epoch, cancels any prior context, resets the results to
+// in-flight, builds the argv from the search bar's full toggle/glob state plus the
+// Paths seam, and returns the rg stream (via the startSearchFn seam) + spinner
+// tick batch (P2-D16 re-run on change; SRCH-03/04/05/08/09 threaded here).
+func (m *Model) launchSearch() tea.Cmd {
 	m.searchEpoch++
 	if m.cancel != nil {
 		m.cancel()
@@ -264,12 +351,17 @@ func (m *Model) startSearch() (tea.Model, tea.Cmd) {
 	m.results.SetSpinner(m.spinner.View())
 
 	opts := search.SearchOpts{
-		Query: m.searchbar.Query(),
-		Paths: m.paths,
+		Query:         m.searchbar.Query(),
+		CaseSensitive: m.searchbar.CaseSensitive(),
+		WholeWord:     m.searchbar.WholeWord(),
+		Regex:         m.searchbar.Regex(),
+		Includes:      m.searchbar.Includes(),
+		Excludes:      m.searchbar.Excludes(),
+		Paths:         m.paths,
 	}
 	args := search.BuildArgs(opts)
-	return *m, tea.Batch(
-		search.StartSearch(ctx, m.searchEpoch, args),
+	return tea.Batch(
+		m.startSearchFn(ctx, m.searchEpoch, args),
 		m.spinner.Tick,
 	)
 }

@@ -78,11 +78,11 @@ func TestSubFocusWrap(t *testing.T) {
 	b := newTestSearchBar()
 
 	// Default sub-focus is the query field.
-	if got := b.SubFocus(); got != subQuery {
-		t.Fatalf("default SubFocus() = %v, want subQuery", got)
+	if got := b.SubFocus(); got != SubQuery {
+		t.Fatalf("default SubFocus() = %v, want SubQuery", got)
 	}
 
-	wantForward := []subFocus{subInclude, subExclude, subToggleBar, subQuery}
+	wantForward := []SubFocusPos{SubInclude, SubExclude, SubToggleBar, SubQuery}
 	for i, want := range wantForward {
 		b.NextSubFocus()
 		if got := b.SubFocus(); got != want {
@@ -90,7 +90,7 @@ func TestSubFocusWrap(t *testing.T) {
 		}
 	}
 
-	wantBackward := []subFocus{subToggleBar, subExclude, subInclude, subQuery}
+	wantBackward := []SubFocusPos{SubToggleBar, SubExclude, SubInclude, SubQuery}
 	for i, want := range wantBackward {
 		b.PrevSubFocus()
 		if got := b.SubFocus(); got != want {
@@ -165,7 +165,7 @@ func TestToggleBarNavAndFlip(t *testing.T) {
 	b.NextSubFocus()
 	b.NextSubFocus()
 	b.NextSubFocus()
-	if b.SubFocus() != subToggleBar {
+	if b.SubFocus() != SubToggleBar {
 		t.Fatalf("expected toggle bar sub-focus")
 	}
 
