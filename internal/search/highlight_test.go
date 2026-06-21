@@ -3,6 +3,7 @@ package search
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 )
@@ -142,6 +143,39 @@ func TestHighlightLine(t *testing.T) {
 		}
 		if !strings.Contains(visible(got), "…") {
 			t.Fatalf("expected ellipsis in truncated output, got %q", visible(got))
+		}
+	})
+
+	t.Run("submatch end inside the truncation ellipsis clamps to a rune boundary", func(t *testing.T) {
+		// A line of ASCII 'a's truncated to maxCells appends "…" (U+2026, 3 UTF-8
+		// bytes). With maxCells=10 the truncated string is 9 'a' + "…" = 12 bytes
+		// and exactly 10 runes. A submatch whose end is 11 falls INSIDE the "…":
+		// utf8.RuneCountInString(line[:11]) wrongly returns 11 (counting 2 partial
+		// ellipsis bytes as RuneError replacements), one past the 10-rune line.
+		// Without the rune-boundary clamp, rEnd=11 produces an out-of-range rune
+		// index for lipgloss.StyleRunes (WR-03). The clamp must bring end to 10 so
+		// rEnd never exceeds the line's rune count.
+		line := strings.Repeat("a", 200)
+		got := HighlightLine(line, []ByteRange{{0, 11}}, 10, match, normal)
+		vis := visible(got)
+
+		// Guard the assumption that this maxCells yields a sub-byte split point.
+		truncated := strings.Repeat("a", 9) + "…"
+		if got := len(truncated); got != 12 {
+			t.Fatalf("test premise broken: truncated len = %d, want 12", got)
+		}
+
+		if !utf8.ValidString(vis) {
+			t.Fatalf("highlighted output is not valid UTF-8: %q", vis)
+		}
+		if strings.ContainsRune(vis, utf8.RuneError) {
+			t.Fatalf("output contains RuneError from a split multibyte ellipsis: %q", vis)
+		}
+		if w := len([]rune(vis)); w != utf8.RuneCountInString(truncated) {
+			t.Fatalf("visible rune width = %d, want %d (no extra/dropped runes)", w, utf8.RuneCountInString(truncated))
+		}
+		if !strings.Contains(vis, "…") {
+			t.Fatalf("expected an intact ellipsis, got %q", vis)
 		}
 	})
 }

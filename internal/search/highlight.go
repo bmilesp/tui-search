@@ -61,6 +61,14 @@ func HighlightLine(line string, submatches []ByteRange, maxCells int, match, nor
 		if end > lineBytes {
 			end = lineBytes
 		}
+		// Clamp end back to a valid UTF-8 rune boundary. ansi.TruncateWc appends a
+		// multibyte "…" (U+2026, 3 bytes); a submatch end that lands inside those
+		// bytes (end < lineBytes, so not caught above) would make
+		// utf8.RuneCountInString(line[:end]) count the partial bytes as RuneError
+		// replacements, yielding an off-by-one rune index for StyleRunes (WR-03).
+		for end > 0 && !utf8.RuneStart(line[end-1]) {
+			end--
+		}
 		if start >= end {
 			continue
 		}
