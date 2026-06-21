@@ -73,7 +73,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 02-01-PLAN.md — search engine: pure `rg --json` argv builder (flag/glob mapping), typed NDJSON decode (text+base64), epoch-streaming service via []string argv, byte→rune match highlight, new theme.Styles roles
+- [x] 02-01-PLAN.md — search engine: pure `rg --json` argv builder (flag/glob mapping), typed NDJSON decode (text+base64), epoch-streaming service via []string argv, byte→rune match highlight, new theme.Styles roles
 
 **Wave 2** *(blocked on Wave 1)*
 
@@ -199,7 +199,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
-| 2. Search Core | 0/3 | Planned | - |
+| 2. Search Core | 1/3 | In Progress|  |
 | 3. Preview Pane | 0/2 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
