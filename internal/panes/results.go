@@ -61,6 +61,7 @@ type Results struct {
 	errLine     string
 	matches     int // running/total match count for the header
 	files       int // running/total file count for the header
+	matchCount  int // number of rowMatch rows held (maintained O(1) alongside rows)
 	spinnerView string
 }
 
@@ -83,15 +84,9 @@ func (r *Results) SetSpinner(frame string) { r.spinnerView = frame }
 func (r Results) Truncated() bool { return r.truncated }
 
 // MatchRowCount returns the number of match rows currently held (test helper +
-// cap assertion).
+// cap assertion). It reads the maintained matchCount field — O(1), no scan.
 func (r Results) MatchRowCount() int {
-	n := 0
-	for _, row := range r.rows {
-		if row.kind == rowMatch {
-			n++
-		}
-	}
-	return n
+	return r.matchCount
 }
 
 // Reset clears all rows and counters and moves to the in-flight state — called
@@ -104,6 +99,7 @@ func (r *Results) Reset() {
 	r.errLine = ""
 	r.matches = 0
 	r.files = 0
+	r.matchCount = 0
 	r.state = stateInFlight
 }
 
@@ -128,7 +124,7 @@ func (r *Results) AddMatches(ms []search.Match) bool {
 	if r.truncated {
 		return false // cap already hit — drop silently, never re-trigger
 	}
-	have := r.MatchRowCount()
+	have := r.matchCount
 	hitNow := false
 	for _, m := range ms {
 		if have >= search.ResultCap {
@@ -142,6 +138,7 @@ func (r *Results) AddMatches(ms []search.Match) bool {
 			break
 		}
 	}
+	r.matchCount = have
 	if r.state == stateEmpty || r.state == stateInFlight {
 		r.state = stateInFlight
 	}
