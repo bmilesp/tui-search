@@ -34,6 +34,13 @@ type keyMap struct {
 	GoTop          key.Binding
 	GoBottom       key.Binding
 	ExpandCollapse key.Binding
+
+	// Plan 02-03 search-control bindings.
+	ToggleCase   key.Binding // alt+c — flip case-sensitive (SRCH-03, P2-D16)
+	ToggleWord   key.Binding // alt+w — flip whole-word (SRCH-04, P2-D16)
+	ToggleRegex  key.Binding // alt+r — flip regex (SRCH-05, P2-D16)
+	SubFocusDown key.Binding // down — move sub-focus down within the search bar (P2-D15)
+	SubFocusUp   key.Binding // up   — move sub-focus up within the search bar (P2-D15)
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -94,22 +101,48 @@ func newKeyMap() keyMap {
 			key.WithKeys("space", "left", "right"),
 			key.WithHelp("space", "expand"),
 		),
+		ToggleCase: key.NewBinding(
+			key.WithKeys("alt+c"),
+			key.WithHelp("⌥c", "case"),
+		),
+		ToggleWord: key.NewBinding(
+			key.WithKeys("alt+w"),
+			key.WithHelp("⌥w", "word"),
+		),
+		ToggleRegex: key.NewBinding(
+			key.WithKeys("alt+r"),
+			key.WithHelp("⌥r", "regex"),
+		),
+		SubFocusDown: key.NewBinding(
+			key.WithKeys("down"),
+			key.WithHelp("↓", "next field"),
+		),
+		SubFocusUp: key.NewBinding(
+			key.WithKeys("up"),
+			key.WithHelp("↑", "prev field"),
+		),
 	}
 }
 
+// toggleHint is a render-only binding that surfaces the option-toggle group in
+// the one-line help bar as a single "⌥ toggles" hint (the three Alt bindings are
+// detailed in FullHelp). It carries no keys so it never matches input.
+var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
+
 // ShortHelp implements help.KeyMap — the one-line search-context hint set shown
-// in the bottom help bar: "enter search · tab fields · ↑↓ move · space expand ·
-// q quit" (UI-SPEC §Copywriting P2-D14).
+// in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
+// space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.NextPane, k.MoveDown, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Submit, k.NextPane, k.PrevPane},
-		{k.MoveDown, k.MoveUp, k.PageDown, k.PageUp},
-		{k.GoTop, k.GoBottom, k.ExpandCollapse},
+		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
+		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
+		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }
