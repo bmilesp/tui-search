@@ -15,6 +15,18 @@ type Styles struct {
 	FocusedPane lipgloss.Style
 	BlurredPane lipgloss.Style
 	HelpBar     lipgloss.Style
+
+	// Phase 2 (search-core) visual roles. Each derives from an existing Theme
+	// accent — no new colors (SC-5) — so panes/highlight consume injected styles
+	// only and TestNoRawHexInPanes stays green.
+	MatchHighlight   lipgloss.Style // matched span: lavender + bold + underline (P2-D05)
+	SelectedRow      lipgloss.Style // selected result row: lavender fg, no bg (P2-D07)
+	ActiveToggle     lipgloss.Style // active search toggle: cyan + bold (P2-D06)
+	InactiveToggle   lipgloss.Style // inactive search toggle: muted + faint (P2-D06)
+	Banner           lipgloss.Style // truncation/empty banner: muted + faint (P2-D12)
+	Spinner          lipgloss.Style // streaming spinner: cyan (P2-D08)
+	CountHeader      lipgloss.Style // result count header: FgText; counts bold at render (P2-D02)
+	FieldLabelActive lipgloss.Style // sub-focused search field label: bold lavender (P2-D15)
 }
 
 // NewStyles builds the per-pane Styles from a Theme. This is the single place
@@ -38,6 +50,16 @@ func NewStyles(t Theme) Styles {
 		FocusedPane: pane.BorderForeground(t.AccentLavender), // bright accent (D-08)
 		BlurredPane: pane.BorderForeground(t.BorderMuted),    // muted gray-purple (D-08)
 		HelpBar:     base,                                    // gradient applied at render (D-10)
+
+		// Phase 2 roles — one accent → one style, no new colors (SC-5).
+		MatchHighlight:   base.Foreground(t.AccentLavender).Bold(true).Underline(true), // P2-D05
+		SelectedRow:      base.Foreground(t.AccentLavender),                            // P2-D07 (no bg)
+		ActiveToggle:     base.Foreground(t.AccentCyan).Bold(true),                     // P2-D06
+		InactiveToggle:   base.Foreground(t.BorderMuted).Faint(true),                   // P2-D06
+		Banner:           base.Foreground(t.BorderMuted).Faint(true),                   // P2-D12
+		Spinner:          base.Foreground(t.AccentCyan),                                // P2-D08
+		CountHeader:      base.Foreground(t.FgText),                                    // P2-D02
+		FieldLabelActive: base.Foreground(t.AccentLavender).Bold(true),                 // P2-D15
 	}
 }
 
