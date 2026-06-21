@@ -12,14 +12,13 @@ Fast, accurate text/code search across multiple folders with safe multi-file fin
 
 ### Validated
 
-(None yet — ship to validate)
+- [x] User can search text/code across all workspace folders — _Validated in Phase 2: search-core (Enter → streaming `rg --json` results, virtualized grouped-by-file, 2000-cap)_
+- [x] User can filter results with space-delimited include globs and exclude globs (filenames and folder names), VS Code style — _Validated in Phase 2: search-core (include/exclude glob fields wired into `BuildArgs`)_
+- [x] Search is powered by ripgrep (shell-out) for speed and native glob/.gitignore handling — _Validated in Phase 2: search-core (`internal/search` argv builder + NDJSON stream, injection-safe `[]string` argv)_
 
 ### Active
 
 - [ ] User can add and remove folders to/from the active workspace
-- [ ] User can search text/code across all workspace folders
-- [ ] User can filter results with space-delimited include globs and exclude globs (filenames and folder names), VS Code style
-- [ ] Search is powered by ripgrep (shell-out) for speed and native glob/.gitignore handling
 - [ ] User can find & replace within a single file
 - [ ] User can find & replace across multiple files
 - [ ] Replace shows a diff preview, requires confirmation, and supports undo of the last replace batch
@@ -86,4 +85,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-19 after initialization*
+*Last updated: 2026-06-21 after Phase 2 (search-core) completion*
