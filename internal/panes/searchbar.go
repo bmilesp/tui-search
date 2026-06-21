@@ -6,7 +6,10 @@
 package panes
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"tui-search/internal/theme"
@@ -34,12 +37,29 @@ func NewSearchBar(s theme.Styles) SearchBar {
 		ti.Placeholder = placeholder
 		return ti
 	}
-	return SearchBar{
+	b := SearchBar{
 		styles:  s,
 		query:   mk("Search…"),
 		include: mk("Include: e.g. *.go src/"),
 		exclude: mk("Exclude: e.g. *_test.go vendor/"),
 	}
+	// The query field is the default sub-focus so typed keys land there (and so
+	// `q` is literal, not quit — P2-D19). Sub-focus among the three fields lands
+	// in Plan 03; this slice focuses query so Enter-to-search has a target.
+	b.query.Focus()
+	return b
+}
+
+// Query returns the trimmed query text the app submits to search.BuildArgs.
+func (b SearchBar) Query() string { return strings.TrimSpace(b.query.Value()) }
+
+// Update forwards a message (typically a typed key while the search-bar pane is
+// focused) to the active query textinput so editing works and `q` stays literal
+// (P2-D19). Include/exclude sub-focus + glob fields are wired in Plan 03.
+func (b *SearchBar) Update(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	b.query, cmd = b.query.Update(msg)
+	return cmd
 }
 
 // SetWidth fans the resize width into each textinput (border already subtracted

@@ -21,7 +21,7 @@ import (
 
 func newTestModel(t *testing.T) *teatest.TestModel {
 	t.Helper()
-	m := New(theme.NewStyles(theme.Miami1984()))
+	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
 	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(120, 40))
 }
 
