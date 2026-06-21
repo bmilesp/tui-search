@@ -113,6 +113,47 @@ func TestStaleEpochDropped(t *testing.T) {
 	}
 }
 
+// cannedCapChannel pre-fills a channel with one begin and a single batch of
+// ResultCap matches stamped with epoch, then a killed-rg ErrMsg{Line:""} (the
+// signal a cancelled rg produces — it never emits a summary). It models the
+// cap-triggered cancel round-trip (WR-01/IN-03).
+func cannedCapChannel(epoch int) chan tea.Msg {
+	ms := make([]search.Match, search.ResultCap)
+	for i := range ms {
+		ms[i] = search.Match{Path: "big.go", LineNumber: i + 1, Line: "x"}
+	}
+	ch := make(chan tea.Msg, 4)
+	ch <- search.BeginMsg{Epoch: epoch, Path: "big.go"}
+	ch <- search.MatchBatchMsg{Epoch: epoch, Matches: ms}
+	// A cancelled rg exits without a summary line; the runner surfaces an empty
+	// ErrMsg, which stopSearch() consumes (SetError("") is a no-op).
+	ch <- search.ErrMsg{Epoch: epoch, Line: ""}
+	return ch
+}
+
+// When the 2000-result cap is hit, the cancel fires and rg dies without a
+// summary. The header count must still read the cap value so it agrees with the
+// truncation banner (WR-01) — not "0 matches" (IN-03 end-to-end coverage).
+func TestCapTriggeredCancelShowsCapCount(t *testing.T) {
+	d := newDriver(t)
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // epoch 1
+
+	ch := cannedCapChannel(1)
+	d.step(search.StreamReadyMsg{Epoch: 1, Ch: ch})
+	d.pump(ch)
+
+	out := d.view()
+	if !strings.Contains(out, "Showing first 2000 matches") {
+		t.Fatalf("cap path must render the truncation banner; got:\n%s", out)
+	}
+	if !strings.Contains(out, "2000 matches") {
+		t.Fatalf("cap path header must read the cap count, not 0; got:\n%s", out)
+	}
+	if strings.Contains(out, " 0 matches in") {
+		t.Fatalf("cap path must not contradict the banner with '0 matches'; got:\n%s", out)
+	}
+}
+
 // rg exit 2 surfaces the stderr first line inline in the results body (P2-D13).
 func TestErrorStateRendersInline(t *testing.T) {
 	d := newDriver(t)

@@ -142,8 +142,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Epoch != m.searchEpoch {
 			return m, nil
 		}
-		if hitCap := m.results.AddMatches(msg.Matches); hitCap && m.cancel != nil {
-			m.cancel() // SC-4: cancel rg the moment the 2000th match lands
+		if hitCap := m.results.AddMatches(msg.Matches); hitCap {
+			// Killing rg means it never emits a summary line, so Finish() (the
+			// only setter of the header count) would otherwise never run and the
+			// header would read "0 matches" while the banner says "Showing first
+			// 2000" (WR-01). Set the count to the cap now so the two agree.
+			m.results.Finish(search.ResultCap)
+			if m.cancel != nil {
+				m.cancel() // SC-4: cancel rg the moment the 2000th match lands
+			}
 		}
 		return m, search.WaitForMsg(m.streamCh)
 
