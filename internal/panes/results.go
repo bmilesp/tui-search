@@ -1,19 +1,72 @@
 package panes
 
-import "tui-search/internal/theme"
+import (
+	"fmt"
+	"strings"
 
-// Results is the bottom of the left column: a placeholder results-list shell.
-// Search lands in Phase 2 — this phase renders only the empty-state copy
-// (UI-SPEC §Copywriting Contract) inside the focused/blurred border.
+	"charm.land/lipgloss/v2"
+
+	"tui-search/internal/search"
+	"tui-search/internal/theme"
+)
+
+// resultState is the five-way state machine of the results pane (UI-SPEC
+// §"State model"): exactly one of empty / in-flight / results / no-results /
+// error is rendered, each mapping to the §Copywriting copy.
+type resultState int
+
+const (
+	stateEmpty     resultState = iota // no search yet — the Phase-1 placeholder
+	stateInFlight                     // streaming: count header + spinner
+	stateResults                      // results present (with optional banner)
+	stateNoResults                    // a finished run with zero matches
+	stateErrored                      // rg exit 2 — stderr first line inline
+)
+
+// rowKind discriminates a flattened tree row.
+type rowKind int
+
+const (
+	rowFile  rowKind = iota // a file-group header
+	rowMatch                // a single match line under a header
+)
+
+// Row is one entry in the flattened results tree (RESEARCH Pattern 4): either a
+// file-group header (rowFile, with a collapse flag) or a match line (rowMatch).
+// The model holds a flat []Row and the View paints only the visible slice, so
+// render cost is O(viewport), not O(matches).
+type Row struct {
+	kind      rowKind
+	path      string       // file path (both kinds carry it for grouping)
+	match     search.Match // populated for rowMatch only
+	collapsed bool         // file headers: hide their match rows when true
+}
+
+// Results is the bottom of the left column: a virtualized flattened-row search
+// results model. It owns the flattened rows, the cursor over VISIBLE rows, the
+// scroll offset, the cap/truncation guard, and the five render states. Search
+// content flows in via AddBegin/AddMatches/EndFile/Finish/SetError; the app
+// drives navigation via the Move/Page/Home/End/ToggleCollapse methods.
 type Results struct {
 	styles theme.Styles
 	width  int
 	height int
+
+	rows         []Row
+	cursor       int // index into the VISIBLE-row projection
+	scrollOffset int // first visible row index (into the visible projection)
+
+	state       resultState
+	truncated   bool
+	errLine     string
+	matches     int // running/total match count for the header
+	files       int // running/total file count for the header
+	spinnerView string
 }
 
-// NewResults builds the results shell from the injected Styles.
+// NewResults builds the results model from the injected Styles.
 func NewResults(s theme.Styles) Results {
-	return Results{styles: s}
+	return Results{styles: s, state: stateEmpty}
 }
 
 // SetWidth records the resize width (border already subtracted by the caller).
@@ -22,13 +75,380 @@ func (r *Results) SetWidth(w int) { r.width = w }
 // SetHeight records the resize height.
 func (r *Results) SetHeight(h int) { r.height = h }
 
-// View renders the bordered results shell with its empty-state copy. Focus
-// changes only the border color (D-08/D-09).
+// SetSpinner injects the current spinner frame (rendered by the app's
+// spinner.Model) so the count header can append it while in-flight (P2-D08).
+func (r *Results) SetSpinner(frame string) { r.spinnerView = frame }
+
+// Truncated reports whether the cap was hit and the truncation banner is shown.
+func (r Results) Truncated() bool { return r.truncated }
+
+// MatchRowCount returns the number of match rows currently held (test helper +
+// cap assertion).
+func (r Results) MatchRowCount() int {
+	n := 0
+	for _, row := range r.rows {
+		if row.kind == rowMatch {
+			n++
+		}
+	}
+	return n
+}
+
+// Reset clears all rows and counters and moves to the in-flight state — called
+// by the app on Enter before a fresh stream starts.
+func (r *Results) Reset() {
+	r.rows = nil
+	r.cursor = 0
+	r.scrollOffset = 0
+	r.truncated = false
+	r.errLine = ""
+	r.matches = 0
+	r.files = 0
+	r.state = stateInFlight
+}
+
+// AddBegin opens a new file group (rg "begin"). It appends a collapsible file
+// header row and bumps the file counter.
+func (r *Results) AddBegin(path string) {
+	if r.truncated {
+		return
+	}
+	r.rows = append(r.rows, Row{kind: rowFile, path: path})
+	r.files++
+	if r.state == stateEmpty {
+		r.state = stateInFlight
+	}
+}
+
+// AddMatches appends a batch of match rows, enforcing ResultCap. It returns true
+// EXACTLY on the single call that appends the ResultCap-th (2000th) match — the
+// app reads this true return to cancel the rg context (SC-4 cancel-on-cap). It
+// returns false on every prior call and every call after the cap is already hit.
+func (r *Results) AddMatches(ms []search.Match) bool {
+	if r.truncated {
+		return false // cap already hit — drop silently, never re-trigger
+	}
+	have := r.MatchRowCount()
+	hitNow := false
+	for _, m := range ms {
+		if have >= search.ResultCap {
+			break
+		}
+		r.rows = append(r.rows, Row{kind: rowMatch, path: m.Path, match: m})
+		have++
+		if have == search.ResultCap {
+			r.truncated = true
+			hitNow = true
+			break
+		}
+	}
+	if r.state == stateEmpty || r.state == stateInFlight {
+		r.state = stateInFlight
+	}
+	return hitNow
+}
+
+// EndFile records the per-file match count for a closed group (rg "end"). The
+// header path already exists and totals come from the summary line, so this is a
+// structural no-op kept explicit so the app's call site reads naturally.
+func (r *Results) EndFile(path string, n int) { _ = path; _ = n }
+
+// Finish finalizes the run with the authoritative total match count (rg
+// "summary"). It picks the terminal state: no-results when zero, else results.
+func (r *Results) Finish(matches int) {
+	r.matches = matches
+	if r.state == stateErrored {
+		return // an error already won; do not overwrite it
+	}
+	if matches == 0 || r.MatchRowCount() == 0 {
+		r.state = stateNoResults
+		return
+	}
+	r.state = stateResults
+}
+
+// SetError moves to the error state surfacing the rg stderr first line inline
+// (P2-D13). An empty line is treated as a no-op so callers can guard cheaply.
+func (r *Results) SetError(line string) {
+	if line == "" {
+		return
+	}
+	r.errLine = line
+	r.state = stateErrored
+}
+
+// --- Navigation over VISIBLE rows -----------------------------------------
+
+// visibleRows projects the flattened rows to those currently visible: a
+// collapsed file header hides all of its match rows until the next header.
+func (r Results) visibleRows() []int {
+	out := make([]int, 0, len(r.rows))
+	collapsed := false
+	for i, row := range r.rows {
+		switch row.kind {
+		case rowFile:
+			collapsed = row.collapsed
+			out = append(out, i)
+		case rowMatch:
+			if !collapsed {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
+// clampCursor keeps the cursor within the visible-row range and scrolls so the
+// cursor stays inside the body viewport.
+func (r *Results) clampCursor() {
+	vis := r.visibleRows()
+	if len(vis) == 0 {
+		r.cursor = 0
+		r.scrollOffset = 0
+		return
+	}
+	if r.cursor < 0 {
+		r.cursor = 0
+	}
+	if r.cursor > len(vis)-1 {
+		r.cursor = len(vis) - 1
+	}
+	_, body, _ := computeResultsLayout(r.height, r.truncated)
+	if r.cursor < r.scrollOffset {
+		r.scrollOffset = r.cursor
+	}
+	if r.cursor >= r.scrollOffset+body {
+		r.scrollOffset = r.cursor - body + 1
+	}
+	if r.scrollOffset < 0 {
+		r.scrollOffset = 0
+	}
+}
+
+// MoveDown advances the cursor one visible row.
+func (r *Results) MoveDown() { r.cursor++; r.clampCursor() }
+
+// MoveUp retreats the cursor one visible row.
+func (r *Results) MoveUp() { r.cursor--; r.clampCursor() }
+
+// PageDown advances the cursor by one body-height page.
+func (r *Results) PageDown() {
+	_, body, _ := computeResultsLayout(r.height, r.truncated)
+	r.cursor += body
+	r.clampCursor()
+}
+
+// PageUp retreats the cursor by one body-height page.
+func (r *Results) PageUp() {
+	_, body, _ := computeResultsLayout(r.height, r.truncated)
+	r.cursor -= body
+	r.clampCursor()
+}
+
+// Home jumps the cursor to the first visible row.
+func (r *Results) Home() { r.cursor = 0; r.clampCursor() }
+
+// End jumps the cursor to the last visible row.
+func (r *Results) End() {
+	r.cursor = len(r.visibleRows()) - 1
+	r.clampCursor()
+}
+
+// ToggleCollapse flips the collapse flag on the file header under the cursor (or
+// the file header owning the match under the cursor), then re-clamps.
+func (r *Results) ToggleCollapse() {
+	vis := r.visibleRows()
+	if r.cursor < 0 || r.cursor >= len(vis) {
+		return
+	}
+	idx := vis[r.cursor]
+	// Walk back to the owning file header if the cursor is on a match row.
+	for idx >= 0 && r.rows[idx].kind != rowFile {
+		idx--
+	}
+	if idx >= 0 && r.rows[idx].kind == rowFile {
+		r.rows[idx].collapsed = !r.rows[idx].collapsed
+	}
+	r.clampCursor()
+}
+
+// SelectedMatch returns the match under the cursor, if the cursor is on a match
+// row (Enter-select). It returns ok=false when the cursor is on a file header.
+func (r Results) SelectedMatch() (search.Match, bool) {
+	vis := r.visibleRows()
+	if r.cursor < 0 || r.cursor >= len(vis) {
+		return search.Match{}, false
+	}
+	row := r.rows[vis[r.cursor]]
+	if row.kind != rowMatch {
+		return search.Match{}, false
+	}
+	return row.match, true
+}
+
+// --- Layout + render -------------------------------------------------------
+
+// computeResultsLayout is the PURE height budget for the results pane body
+// (mirrors app/layout.computeLayout). It reserves 1 row for the count header
+// always, 1 row for the truncation banner only when truncated, and gives the
+// remainder to the list body, which floors at 1 so a tiny pane never produces a
+// negative or zero viewport (Pitfall 6: the border is already subtracted by the
+// caller — do NOT double-count it here).
+func computeResultsLayout(innerH int, truncated bool) (headerH, bodyH, bannerH int) {
+	headerH = 1
+	if truncated {
+		bannerH = 1
+	}
+	bodyH = innerH - headerH - bannerH
+	if bodyH < 1 {
+		bodyH = 1
+	}
+	return headerH, bodyH, bannerH
+}
+
+// View renders the bordered results pane for the current state. Focus changes
+// only the border color (D-08/D-09). The body is virtualized: only the visible
+// row slice is painted (O(viewport)).
 func (r Results) View(focused bool) string {
-	body := r.styles.Base.Render("No search yet — type a query and press Enter.")
 	style := paneStyle(r.styles, focused).Width(r.width)
 	if r.height > 0 {
 		style = style.Height(r.height)
 	}
+
+	var body string
+	switch r.state {
+	case stateEmpty:
+		body = r.styles.Base.Render("No search yet — type a query and press Enter.")
+	case stateErrored:
+		body = r.renderError()
+	case stateNoResults:
+		body = r.renderNoResults()
+	default: // stateInFlight / stateResults
+		body = r.renderList()
+	}
 	return style.Render(body)
+}
+
+// renderNoResults composes the verbatim no-results copy (P2-D11).
+func (r Results) renderNoResults() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		r.styles.Base.Render("No matches."),
+		r.styles.Banner.Render("Adjust your query, globs, or toggles."),
+	)
+}
+
+// renderError composes the inline rg error copy (P2-D13).
+func (r Results) renderError() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		r.styles.Base.Render(fmt.Sprintf("Search failed: %s.", r.errLine)),
+		r.styles.Banner.Render("Check your query/regex and try again."),
+	)
+}
+
+// renderList composes the count header, the virtualized body slice, and the
+// optional truncation banner.
+func (r Results) renderList() string {
+	_, body, bannerH := computeResultsLayout(r.height, r.truncated)
+
+	parts := []string{r.renderHeader(), r.renderBody(body)}
+	if bannerH > 0 {
+		parts = append(parts, r.styles.Banner.Render(
+			fmt.Sprintf("Showing first %d matches — narrow your search to see more.", search.ResultCap)))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+// renderHeader renders the live count header, singularizing at 1, with the
+// spinner frame appended while in-flight (P2-D02/D08).
+func (r Results) renderHeader() string {
+	matchWord := "matches"
+	if r.matches == 1 {
+		matchWord = "match"
+	}
+	fileWord := "files"
+	if r.files == 1 {
+		fileWord = "file"
+	}
+	count := fmt.Sprintf("%d %s in %d %s", r.matches, matchWord, r.files, fileWord)
+	header := r.styles.CountHeader.Bold(true).Render(count)
+	if r.state == stateInFlight && r.spinnerView != "" {
+		header = header + " " + r.spinnerView
+	}
+	return header
+}
+
+// renderBody paints only rows[scrollOffset : scrollOffset+bodyHeight] of the
+// VISIBLE projection — the virtualization (render cost O(bodyHeight)).
+func (r Results) renderBody(bodyHeight int) string {
+	vis := r.visibleRows()
+	start := r.scrollOffset
+	if start > len(vis) {
+		start = len(vis)
+	}
+	end := start + bodyHeight
+	if end > len(vis) {
+		end = len(vis)
+	}
+
+	bodyWidth := r.width
+	if bodyWidth < 1 {
+		bodyWidth = 1
+	}
+
+	var lines []string
+	for i := start; i < end; i++ {
+		row := r.rows[vis[i]]
+		selected := i == r.cursor
+		lines = append(lines, r.renderRow(row, selected, bodyWidth))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderRow renders one flattened row: a file header (with a collapse caret) or
+// a 2-col-indented, highlighted match line (P2-D04/D05/D07).
+func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
+	if row.kind == rowFile {
+		caret := "▾ "
+		if row.collapsed {
+			caret = "▸ "
+		}
+		text := caret + row.path
+		if selected {
+			return r.styles.SelectedRow.Render(text)
+		}
+		return r.styles.Base.Render(text)
+	}
+
+	// Match row: 2-col indent, then the highlighted line truncated to fit.
+	const indent = "  "
+	avail := bodyWidth - len(indent)
+	if avail < 1 {
+		avail = 1
+	}
+	if selected {
+		// The whole selected row carries the SelectedRow lavender foreground
+		// uniformly (P2-D07) — plain cell-truncated text, no per-span highlight.
+		return r.styles.SelectedRow.Render(indent + truncateCells(row.match.Line, avail))
+	}
+	line := search.HighlightLine(
+		row.match.Line, row.match.Submatches, avail,
+		r.styles.MatchHighlight, r.styles.Base,
+	)
+	return r.styles.Base.Render(indent) + line
+}
+
+// truncateCells returns s with newlines stripped and trimmed to at most maxCells
+// runes (a coarse cell approximation adequate for the single-foreground selected
+// row; HighlightLine does precise cell math for the unselected path).
+func truncateCells(s string, maxCells int) string {
+	runes := []rune(strings.ReplaceAll(s, "\n", ""))
+	if len(runes) > maxCells {
+		runes = runes[:maxCells]
+	}
+	return string(runes)
 }

@@ -37,7 +37,9 @@ func main() {
 	// Build the injected Styles once and hand them to the root model (SC-5).
 	styles := theme.NewStyles(theme.Miami1984())
 
-	p := tea.NewProgram(app.New(styles))
+	// Paths seam: default to the current working directory this phase; Phase 4
+	// populates the list from the workspace folders (RESEARCH Open Q1).
+	p := tea.NewProgram(app.New(styles, []string{"."}))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "tui-search:", err)
 		os.Exit(1)

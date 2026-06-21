@@ -77,9 +77,9 @@ func StartSearch(ctx context.Context, epoch int, args []string) tea.Cmd {
 			// Could not even start rg — surface as an error and close immediately.
 			go func() {
 				defer close(ch)
-				ch <- errMsg{epoch: epoch, line: err.Error()}
+				ch <- ErrMsg{Epoch: epoch, Line: err.Error()}
 			}()
-			return streamReadyMsg{epoch: epoch, ch: ch}
+			return StreamReadyMsg{Epoch: epoch, Ch: ch}
 		}
 
 		go func() {
@@ -90,16 +90,16 @@ func StartSearch(ctx context.Context, epoch int, args []string) tea.Cmd {
 			switch code {
 			case 0, 1:
 				// 0/1 are non-error; if no summary line was emitted by rg the app
-				// still gets a terminal signal here. We always emit a summaryMsg
+				// still gets a terminal signal here. We always emit a SummaryMsg
 				// only when rg did not (rg emits its own on both 0 and 1), so to
 				// avoid double counting we rely on rg's summary line for the count
 				// and emit nothing extra here.
 			default: // 2 → error: surface stderr first line (P2-D13)
-				ch <- errMsg{epoch: epoch, line: line}
+				ch <- ErrMsg{Epoch: epoch, Line: line}
 			}
 		}()
 
-		return streamReadyMsg{epoch: epoch, ch: ch}
+		return StreamReadyMsg{Epoch: epoch, Ch: ch}
 	}
 }
 
@@ -113,7 +113,7 @@ func stamp(ch chan tea.Msg, epoch int, r io.Reader) {
 	var batch []Match
 	flush := func() {
 		if len(batch) > 0 {
-			ch <- matchBatchMsg{epoch: epoch, matches: batch}
+			ch <- MatchBatchMsg{Epoch: epoch, Matches: batch}
 			batch = nil
 		}
 	}
@@ -125,21 +125,21 @@ func stamp(ch chan tea.Msg, epoch int, r io.Reader) {
 			continue // skip undecodable / ignored (context) lines, never crash
 		}
 		switch m := v.(type) {
-		case matchBatchMsg:
-			batch = append(batch, m.matches...)
+		case MatchBatchMsg:
+			batch = append(batch, m.Matches...)
 			if len(batch) >= batchSize || time.Since(last) >= batchTimeout {
 				flush()
 				last = time.Now()
 			}
-		case beginMsg:
+		case BeginMsg:
 			flush() // keep group boundaries ordered relative to their matches
-			ch <- beginMsg{epoch: epoch, path: m.path}
-		case endMsg:
+			ch <- BeginMsg{Epoch: epoch, Path: m.Path}
+		case EndMsg:
 			flush()
-			ch <- endMsg{epoch: epoch, path: m.path, matches: m.matches}
-		case summaryMsg:
+			ch <- EndMsg{Epoch: epoch, Path: m.Path, Matches: m.Matches}
+		case SummaryMsg:
 			flush()
-			ch <- summaryMsg{epoch: epoch, matches: m.matches}
+			ch <- SummaryMsg{Epoch: epoch, Matches: m.Matches}
 		}
 	}
 	flush()

@@ -62,14 +62,14 @@ func startAndDrain(t *testing.T, epoch int) []tea.Msg {
 		t.Fatalf("StartSearch returned nil cmd")
 	}
 	ready := cmd()
-	rm, ok := ready.(streamReadyMsg)
+	rm, ok := ready.(StreamReadyMsg)
 	if !ok {
-		t.Fatalf("expected streamReadyMsg, got %T", ready)
+		t.Fatalf("expected StreamReadyMsg, got %T", ready)
 	}
-	if rm.epoch != epoch {
-		t.Fatalf("streamReadyMsg epoch = %d, want %d", rm.epoch, epoch)
+	if rm.Epoch != epoch {
+		t.Fatalf("StreamReadyMsg epoch = %d, want %d", rm.Epoch, epoch)
 	}
-	return drain(t, rm.ch)
+	return drain(t, rm.Ch)
 }
 
 const twoFileNDJSON = `{"type":"begin","data":{"path":{"text":"a.go"}}}
@@ -93,25 +93,25 @@ func TestStreamTwoFiles(t *testing.T) {
 	var sawSummary bool
 	for _, m := range msgs {
 		switch v := m.(type) {
-		case beginMsg:
-			if v.epoch != 7 {
-				t.Fatalf("beginMsg epoch = %d, want 7", v.epoch)
+		case BeginMsg:
+			if v.Epoch != 7 {
+				t.Fatalf("BeginMsg epoch = %d, want 7", v.Epoch)
 			}
 			begins++
-		case matchBatchMsg:
-			if v.epoch != 7 {
-				t.Fatalf("matchBatchMsg epoch = %d, want 7", v.epoch)
+		case MatchBatchMsg:
+			if v.Epoch != 7 {
+				t.Fatalf("MatchBatchMsg epoch = %d, want 7", v.Epoch)
 			}
-			matches += len(v.matches)
-		case endMsg:
+			matches += len(v.Matches)
+		case EndMsg:
 			ends++
-		case summaryMsg:
-			if v.matches != 2 {
-				t.Fatalf("summary matches = %d, want 2", v.matches)
+		case SummaryMsg:
+			if v.Matches != 2 {
+				t.Fatalf("summary matches = %d, want 2", v.Matches)
 			}
 			sawSummary = true
-		case errMsg:
-			t.Fatalf("unexpected errMsg: %q", v.line)
+		case ErrMsg:
+			t.Fatalf("unexpected ErrMsg: %q", v.Line)
 		}
 	}
 	if begins != 2 {
@@ -137,17 +137,17 @@ func TestStreamNoMatches(t *testing.T) {
 
 	msgs := startAndDrain(t, 1)
 	for _, m := range msgs {
-		if e, ok := m.(errMsg); ok {
-			t.Fatalf("exit 1 must NOT produce errMsg, got %q", e.line)
+		if e, ok := m.(ErrMsg); ok {
+			t.Fatalf("exit 1 must NOT produce ErrMsg, got %q", e.Line)
 		}
 	}
 	// A summary must be present and report 0.
 	var sawSummary bool
 	for _, m := range msgs {
-		if s, ok := m.(summaryMsg); ok {
+		if s, ok := m.(SummaryMsg); ok {
 			sawSummary = true
-			if s.matches != 0 {
-				t.Fatalf("summary matches = %d, want 0", s.matches)
+			if s.Matches != 0 {
+				t.Fatalf("summary matches = %d, want 0", s.Matches)
 			}
 		}
 	}
@@ -166,31 +166,31 @@ func TestStreamError(t *testing.T) {
 	msgs := startAndDrain(t, 3)
 	var sawErr bool
 	for _, m := range msgs {
-		if e, ok := m.(errMsg); ok {
+		if e, ok := m.(ErrMsg); ok {
 			sawErr = true
-			if e.epoch != 3 {
-				t.Fatalf("errMsg epoch = %d, want 3", e.epoch)
+			if e.Epoch != 3 {
+				t.Fatalf("ErrMsg epoch = %d, want 3", e.Epoch)
 			}
-			if e.line != "regex parse error: unclosed group" {
-				t.Fatalf("errMsg line = %q", e.line)
+			if e.Line != "regex parse error: unclosed group" {
+				t.Fatalf("ErrMsg line = %q", e.Line)
 			}
 		}
 	}
 	if !sawErr {
-		t.Fatalf("expected errMsg on exit-2 run")
+		t.Fatalf("expected ErrMsg on exit-2 run")
 	}
 }
 
 func TestWaitForMsg(t *testing.T) {
 	ch := make(chan tea.Msg, 1)
-	ch <- summaryMsg{epoch: 9, matches: 1}
+	ch <- SummaryMsg{Epoch: 9, Matches: 1}
 	cmd := WaitForMsg(ch)
 	if cmd == nil {
 		t.Fatalf("WaitForMsg returned nil")
 	}
 	m := cmd()
-	s, ok := m.(summaryMsg)
-	if !ok || s.epoch != 9 {
-		t.Fatalf("WaitForMsg returned %T %+v, want summaryMsg epoch 9", m, m)
+	s, ok := m.(SummaryMsg)
+	if !ok || s.Epoch != 9 {
+		t.Fatalf("WaitForMsg returned %T %+v, want SummaryMsg epoch 9", m, m)
 	}
 }

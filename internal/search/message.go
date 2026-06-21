@@ -34,44 +34,49 @@ type Match struct {
 // --- Epoch-stamped tea.Msg wrapper types (RESEARCH Pattern 3 stale-guard) ---
 //
 // Every message carries the search epoch it belongs to. The app's Update drops
-// any message whose epoch != the current epoch, draining stale results from a
+// any message whose Epoch != the current epoch, draining stale results from a
 // cancelled run that were already in flight when cancel() fired.
+//
+// These types and their fields are EXPORTED because the app layer
+// (internal/app) type-switches on them in its Update loop and reads their
+// Epoch/Path/Matches/Line/Ch fields directly (the plan's interface contract).
+// Cross-package consumption requires exported identifiers.
 
-// streamReadyMsg hands the app the bounded channel for the just-started run.
-type streamReadyMsg struct {
-	epoch int
-	ch    chan tea.Msg
+// StreamReadyMsg hands the app the bounded channel for the just-started run.
+type StreamReadyMsg struct {
+	Epoch int
+	Ch    chan tea.Msg
 }
 
-// beginMsg opens a new file group (rg "begin").
-type beginMsg struct {
-	epoch int
-	path  string
+// BeginMsg opens a new file group (rg "begin").
+type BeginMsg struct {
+	Epoch int
+	Path  string
 }
 
-// matchBatchMsg carries a coalesced slice of matches (RESEARCH §Q3 batching).
-type matchBatchMsg struct {
-	epoch   int
-	matches []Match
+// MatchBatchMsg carries a coalesced slice of matches (RESEARCH §Q3 batching).
+type MatchBatchMsg struct {
+	Epoch   int
+	Matches []Match
 }
 
-// endMsg closes a file group with its per-file match count (rg "end", SRCH-06).
-type endMsg struct {
-	epoch   int
-	path    string
-	matches int
+// EndMsg closes a file group with its per-file match count (rg "end", SRCH-06).
+type EndMsg struct {
+	Epoch   int
+	Path    string
+	Matches int
 }
 
-// summaryMsg finalizes the run with the total match count (rg "summary", SRCH-06).
-type summaryMsg struct {
-	epoch   int
-	matches int
+// SummaryMsg finalizes the run with the total match count (rg "summary", SRCH-06).
+type SummaryMsg struct {
+	Epoch   int
+	Matches int
 }
 
-// errMsg surfaces the rg stderr first line on exit 2 (P2-D13).
-type errMsg struct {
-	epoch int
-	line  string
+// ErrMsg surfaces the rg stderr first line on exit 2 (P2-D13).
+type ErrMsg struct {
+	Epoch int
+	Line  string
 }
 
 // --- Raw NDJSON shapes (tagged union: read type, then unmarshal data) ---
@@ -137,7 +142,7 @@ func decodeLine(b []byte) (tea.Msg, error) {
 		if err := json.Unmarshal(env.Data, &d); err != nil {
 			return nil, err
 		}
-		return beginMsg{path: d.Path.decode()}, nil
+		return BeginMsg{Path: d.Path.decode()}, nil
 	case "match":
 		var d rgData
 		if err := json.Unmarshal(env.Data, &d); err != nil {
@@ -151,19 +156,19 @@ func decodeLine(b []byte) (tea.Msg, error) {
 		for _, sm := range d.Submatches {
 			m.Submatches = append(m.Submatches, ByteRange{Start: sm.Start, End: sm.End})
 		}
-		return matchBatchMsg{matches: []Match{m}}, nil
+		return MatchBatchMsg{Matches: []Match{m}}, nil
 	case "end":
 		var d rgData
 		if err := json.Unmarshal(env.Data, &d); err != nil {
 			return nil, err
 		}
-		return endMsg{path: d.Path.decode(), matches: d.Stats.Matches}, nil
+		return EndMsg{Path: d.Path.decode(), Matches: d.Stats.Matches}, nil
 	case "summary":
 		var d rgData
 		if err := json.Unmarshal(env.Data, &d); err != nil {
 			return nil, err
 		}
-		return summaryMsg{matches: d.Stats.Matches}, nil
+		return SummaryMsg{Matches: d.Stats.Matches}, nil
 	default: // "context" and any unknown type → ignored this phase
 		return nil, nil
 	}
