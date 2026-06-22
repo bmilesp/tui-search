@@ -196,10 +196,15 @@ func plainLines(b []byte) []string {
 	return out
 }
 
-// stripControls removes ANSI escape sequences (ansi.Strip handles CSI/OSC/etc.)
-// then drops any remaining C0 control bytes — including a bare ESC and other
-// non-printing controls — while preserving tabs, which the pane expands for
-// alignment. This is the T-03-01-01 mitigation for the plain render path.
+// stripControls removes ANSI escape sequences (ansi.Strip handles the 7-bit
+// CSI/OSC/etc. forms) then drops any remaining control characters — C0 (incl. a
+// bare ESC 0x1b), DEL (0x7f), and the 8-bit C1 controls (U+0080–U+009F) — while
+// preserving tabs (the pane expands them for alignment). Dropping C1 is essential:
+// a valid-UTF-8 file can encode U+009B (the 8-bit single-byte CSI introducer, as
+// bytes 0xC2 0x9B); it passes utf8.Valid and survives ansi.Strip (which targets
+// the 7-bit ESC[… form), so a terminal in 8-bit/UTF-8 mode would otherwise
+// interpret "U+009B 3 1 m" as an SGR escape. This is the T-03-01-01 mitigation for
+// the plain render path (WR-01).
 func stripControls(s string) string {
 	s = ansi.Strip(s)
 	var b strings.Builder
@@ -209,8 +214,9 @@ func stripControls(s string) string {
 			b.WriteRune(r)
 			continue
 		}
-		// Drop C0 controls (incl. ESC 0x1b) and DEL.
-		if r < 0x20 || r == 0x7f {
+		// Drop C0 controls (incl. ESC 0x1b), DEL, and C1 controls (U+0080–U+009F,
+		// incl. the 8-bit CSI U+009B).
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 			continue
 		}
 		b.WriteRune(r)

@@ -89,6 +89,29 @@ func TestLoad_LargeDegrade(t *testing.T) {
 	}
 }
 
+// TestStripControls_C1 (WR-01 / T-03-01-01): the plain-path control stripper must
+// drop 8-bit C1 controls (U+0080–U+009F) — especially U+009B, the single-byte CSI
+// introducer — that survive ansi.Strip when encoded as valid UTF-8. A terminal in
+// 8-bit mode would otherwise honor "U+009B 31 m" as an SGR escape from untrusted
+// file content. Tabs and ordinary printables must be preserved.
+func TestStripControls_C1(t *testing.T) {
+	// "\u009b" is the 8-bit single-byte CSI introducer; followed by "31m" it is a
+	// valid-UTF-8 SGR injection. The C1 controls (U+0080 to U+009F) survive
+	// ansi.Strip (which targets the 7-bit ESC[ form) and must be dropped here.
+	in := "a\u009b31mRED\u009b0m\tz"
+	got := stripControls(in)
+	// Every C1 control must be removed.
+	for r := rune(0x80); r <= 0x9f; r++ {
+		if strings.ContainsRune(got, r) {
+			t.Fatalf("C1 control U+%04X must be stripped (WR-01); got %q", r, got)
+		}
+	}
+	// Printables and the tab survive (only the C1 bytes are removed).
+	if want := "a31mRED0m\tz"; got != want {
+		t.Fatalf("stripControls must keep printables + tab; got %q want %q", got, want)
+	}
+}
+
 // TestHighlightFile_Go (PRV-01 / SC-1): a small Go snippet under threshold must
 // be Chroma-highlighted (Lexed=true) with the source line count preserved (one
 // rendered string per source line) so the gutter/centering line up.
