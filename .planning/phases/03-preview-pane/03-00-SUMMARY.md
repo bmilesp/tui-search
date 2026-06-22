@@ -125,6 +125,10 @@ None - no external service configuration required.
 - 03-02 fills `MiamiChromaStyle` (theme-derived) + the Chroma lex path, adds `MatchActive`/`MatchVisible` theme roles, and the SGR match painter.
 - The RED grep gate confirms all ten tests fail for unimplemented behavior; non-test build and `TestNoRawHexInPanes` stay green.
 
+## Self-Check: PASSED
+
+All 8 created files exist on disk; all 4 task/summary commits (`f3db04a`, `1feef68`, `87b935e`, `0a0d625`) are present in git history; chroma/v2 present in both go.mod and go.sum.
+
 ---
 *Phase: 03-preview-pane*
 *Completed: 2026-06-22*

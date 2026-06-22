@@ -3,7 +3,7 @@ phase: 3
 slug: preview-pane
 status: draft
 nyquist_compliant: true
-wave_0_complete: false
+wave_0_complete: true
 created: 2026-06-22
 ---
 
@@ -42,9 +42,9 @@ created: 2026-06-22
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| 03-00-T1 chroma dep (gate) | 03-00 | 1 | PRV-01 | T-03-SC | Legitimacy checkpoint + go.sum checksum lock | manual+grep | `grep -q "alecthomas/chroma/v2" go.sum` | go.mod/go.sum | ⬜ pending |
-| 03-00-T2 preview contract stubs | 03-00 | 1 | PRV-01/PRV-02 | — | N/A | build | `go build ./internal/preview/` | ❌ W0 | ⬜ pending |
-| 03-00-T3 RED test seed | 03-00 | 1 | PRV-01/PRV-02 (SC-1..4) | T-03-01-01..04 | Tests assert no raw-escape passthrough, no-freeze, stale-drop | unit/driver | `go test ./internal/preview/ ./internal/panes/ ./internal/app/ -run 'Preview|HighlightFile|MiamiChromaStyle|Load_' -count=1` (RED) | ❌ W0 | ⬜ pending |
+| 03-00-T1 chroma dep (gate) | 03-00 | 1 | PRV-01 | T-03-SC | Legitimacy checkpoint + go.sum checksum lock | manual+grep | `grep -q "alecthomas/chroma/v2" go.sum` | go.mod/go.sum | ✅ approved+committed |
+| 03-00-T2 preview contract stubs | 03-00 | 1 | PRV-01/PRV-02 | — | N/A | build | `go build ./internal/preview/` | ✅ created | ✅ build green |
+| 03-00-T3 RED test seed | 03-00 | 1 | PRV-01/PRV-02 (SC-1..4) | T-03-01-01..04 | Tests assert no raw-escape passthrough, no-freeze, stale-drop | unit/driver | `go test ./internal/preview/ ./internal/panes/ ./internal/app/ -run 'Preview|HighlightFile|MiamiChromaStyle|Load_' -count=1` (RED) | ✅ created | ❌ red (seeded) |
 | 03-01-T1 load tea.Cmd + classify | 03-01 | 2 | PRV-02 | T-03-01-01 (ANSI strip), T-03-01-02 (DoS) | Strip C0/ANSI from plain path; size threshold before work | unit (table) | `go test ./internal/preview/ -run 'Load_' -count=1` | ❌ W0 | ⬜ pending |
 | 03-01-T2 pane gutter+center+state | 03-01 | 2 | PRV-02 (SC-2) | — | N/A (render) | unit (golden/substring) | `go test ./internal/panes/ -run 'PreviewCenterOnMatch|PreviewCenterClamp|PreviewGutter|PreviewError' -count=1` + `go test ./internal/theme/ -run TestNoRawHexInPanes -count=1` | ❌ W0 | ⬜ pending |
 | 03-01-T3 app selection->load wiring | 03-01 | 2 | PRV-02 (SC-4) | T-03-01-04 (stale load) | previewEpoch drop-guard; load is a Cmd not Update I/O | unit (driver) | `go test ./internal/app/ -run 'TestPreviewLoadIsCommand' -count=1` + `go test ./... -count=1` | ❌ W0 | ⬜ pending |
@@ -60,14 +60,14 @@ created: 2026-06-22
 
 ## Wave 0 Requirements
 
-- [ ] RED test stubs for the preview package (center-on-match math, lexer/lex-fallback, viewport-only highlight, match-span painter) — created by 03-00 Task 3
-  - `internal/preview/load_test.go` — TestLoad_Binary, TestLoad_LargeDegrade, TestHighlightFile_Go (PRV-01, D-08, D-09)
-  - `internal/preview/chromastyle_test.go` — TestMiamiChromaStyle (SC-1)
-  - `internal/panes/preview_test.go` — TestPreviewCenterOnMatch, TestPreviewCenterClamp, TestPreviewGutter, TestPreviewMatchBlock, TestPreviewError (PRV-02, D-03/D-04/D-07/D-10, error copy)
-  - `internal/app/preview_load_test.go` — TestPreviewLoadIsCommand (SC-4, stale-epoch drop)
-- [ ] `internal/preview` contract stubs compile (PreviewLoadedMsg/PreviewErrMsg/ReadAndHighlight/MiamiChromaStyle) — 03-00 Task 2
-- [ ] chroma/v2 added + go.sum committed — 03-00 Task 1
-- [ ] Existing `TestNoRawHexInPanes` auto-covers the new `preview.go` (no test change needed — SC-5)
+- [x] RED test stubs for the preview package (center-on-match math, lexer/lex-fallback, viewport-only highlight, match-span painter) — created by 03-00 Task 3
+  - [x] `internal/preview/load_test.go` — TestLoad_Binary, TestLoad_LargeDegrade, TestHighlightFile_Go (PRV-01, D-08, D-09)
+  - [x] `internal/preview/chromastyle_test.go` — TestMiamiChromaStyle (SC-1)
+  - [x] `internal/panes/preview_test.go` — TestPreviewCenterOnMatch, TestPreviewCenterClamp, TestPreviewGutter, TestPreviewMatchBlock, TestPreviewError (PRV-02, D-03/D-04/D-07/D-10, error copy)
+  - [x] `internal/app/preview_load_test.go` — TestPreviewLoadIsCommand (SC-4, stale-epoch drop)
+- [x] `internal/preview` contract stubs compile (PreviewLoadedMsg/PreviewErrMsg/ReadAndHighlight/MiamiChromaStyle) — 03-00 Task 2
+- [x] chroma/v2 added + go.sum committed — 03-00 Task 1
+- [x] Existing `TestNoRawHexInPanes` auto-covers the new `preview.go` (no test change needed — SC-5)
 
 ---
 

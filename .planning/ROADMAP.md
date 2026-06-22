@@ -102,7 +102,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 03-00-PLAN.md — Wave 0 RED baseline: add chroma/v2 (legitimacy-gated), internal/preview contract stubs, failing tests for SC-1..SC-4 + edge cases
+- [x] 03-00-PLAN.md — Wave 0 RED baseline: add chroma/v2 (legitimacy-gated), internal/preview contract stubs, failing tests for SC-1..SC-4 + edge cases
 
 **Wave 2** *(blocked on Wave 1)*
 
@@ -208,7 +208,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
-| 3. Preview Pane | 0/3 | Not started | - |
+| 3. Preview Pane | 1/3 | In Progress|  |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |

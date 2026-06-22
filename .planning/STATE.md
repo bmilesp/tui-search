@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-06-22T12:12:41.714Z"
-last_activity: 2026-06-22 -- Phase 03 planning complete
+last_updated: "2026-06-22T12:42:42.337Z"
+last_activity: 2026-06-22
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 10
-  completed_plans: 7
+  completed_plans: 8
   percent: 29
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-06-19)
 
 **Core value:** Fast, accurate text/code search across multiple folders with safe multi-file find & replace — entirely in the terminal.
-**Current focus:** Phase 3 — preview pane
+**Current focus:** Phase 03 — preview-pane
 
 ## Current Position
 
-Phase: 3
-Plan: Not started
+Phase: 03 (preview-pane) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-06-22 -- Phase 03 planning complete
+Last activity: 2026-06-22
 
-Progress: [██████████] 100%
+Progress: [████████░░] 80%
 
 ## Performance Metrics
 
@@ -56,6 +56,7 @@ Progress: [██████████] 100%
 | Phase 01-foundation P02 | 6min | 2 tasks | 2 files |
 | Phase 01 P03 | 4min | 3 tasks | 10 files |
 | Phase 01 P04 | 6min | 2 tasks | 5 files |
+| Phase 03 P00 | 9min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -71,6 +72,8 @@ Recent decisions affecting current work:
 - [Phase ?]: [01-01]: Wave 0 RED baseline established — preflight/theme/app stub seams + teatest/v2 tests fail for unimplemented behavior; plans 02-04 implement against these signatures.
 - [Phase ?]: [01-03]: Root AppModel Walking-Skeleton — Focus FSM + WindowSizeMsg fan-out + gradient help bar; 3 styled pane shells consume injected Styles only (SC-5); app tests SC-1/2/3 GREEN.
 - [Phase ?]: [01-04]: ripgrep pre-flight gate (UI-03) runs at the plain terminal before tea.NewProgram (D-11); missing rg prints all install commands + optional [y/N] confirmed install; non-TTY/decline/failure exits non-zero. XDG config-path seam via adrg/xdg (path only; persistence Phase 4).
+- [Phase ?]: [03-00]: Wave 0 RED baseline for Phase 3 — chroma/v2 added (legitimacy-gated, go.sum committed), internal/preview contracts stubbed, ten RED tests seeded for SC-1..SC-4 + edge cases; 03-01/03-02 turn them GREEN.
+- [Phase ?]: [03-00]: go mod tidy deferred from Task 1 to Task 2 — Go strips a require with no importer; chroma committed via go get in T1, promoted to a direct require once the T2 stub imported it.
 
 ### Pending Todos
 
@@ -97,6 +100,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-22T00:20:32.347Z
+Last session: 2026-06-22T12:42:19.009Z
 Stopped at: Phase 3 UI-SPEC approved
-Resume file: .planning/phases/03-preview-pane/03-UI-SPEC.md
+Resume file: None
