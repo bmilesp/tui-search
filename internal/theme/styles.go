@@ -27,6 +27,14 @@ type Styles struct {
 	Spinner          lipgloss.Style // streaming spinner: cyan (P2-D08)
 	CountHeader      lipgloss.Style // result count header: FgText; counts bold at render (P2-D02)
 	FieldLabelActive lipgloss.Style // sub-focused search field label: bold lavender (P2-D15)
+
+	// Phase 3 (preview-pane) visual roles. All derive from existing Theme accents
+	// (no new palette hex — SC-5) so panes consume injected styles only and
+	// TestNoRawHexInPanes stays green.
+	Gutter          lipgloss.Style // normal line-number column: BorderMuted fg, faint (D-07)
+	GutterMatchLine lipgloss.Style // matched line's number + ▸ marker: AccentLavender, bold (D-07)
+	MatchVisible    lipgloss.Style // dim match-block background under every visible match (D-04)
+	MatchActive     lipgloss.Style // bright match-block background under the opened match (D-04)
 }
 
 // NewStyles builds the per-pane Styles from a Theme. This is the single place
@@ -60,6 +68,15 @@ func NewStyles(t Theme) Styles {
 		Spinner:          base.Foreground(t.AccentCyan),                                // P2-D08
 		CountHeader:      base.Foreground(t.FgText),                                    // P2-D02
 		FieldLabelActive: base.Foreground(t.AccentLavender).Bold(true),                 // P2-D15
+
+		// Phase 3 roles — one accent → one style, no new colors (SC-5). The two
+		// match-block backgrounds use the cyan accent at two intensities (faint =
+		// dim visible block; bold = brighter opened block); the SGR painter that
+		// applies them under match spans lands in 03-02. Gutter roles per D-07.
+		Gutter:          base.Foreground(t.BorderMuted).Faint(true),    // D-07 normal gutter
+		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true),  // D-07 matched-line marker
+		MatchVisible:    base.Background(t.BorderMuted),                // D-04 dim match block
+		MatchActive:     base.Background(t.AccentCyan).Foreground(t.BgCharcoal), // D-04 bright match block
 	}
 }
 
