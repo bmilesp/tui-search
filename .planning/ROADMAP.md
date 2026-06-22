@@ -96,13 +96,21 @@ Plans:
   3. The matched text is highlighted distinctly so it remains legible over any syntax color.
   4. Opening a large or minified file does not freeze the UI (highlighting is viewport-only and runs in a command).
 
-**Plans**: TBD
+**Plans**: 3 plans
 **UI hint**: yes
 
 Plans:
+**Wave 1**
 
-- [ ] 03-01: Preview viewport component + file load via tea.Cmd, center-on-match scroll with context
-- [ ] 03-02: Chroma lazy viewport-only highlighting with per-file lexer cache + theme-aware match highlight
+- [ ] 03-00-PLAN.md — Wave 0 RED baseline: add chroma/v2 (legitimacy-gated), internal/preview contract stubs, failing tests for SC-1..SC-4 + edge cases
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 03-01-PLAN.md — First runnable slice: load via tea.Cmd (binary/large degrade), gutter + center-on-match scroll, selection->load seam (PRV-02 / SC-4)
+
+**Wave 3** *(blocked on Wave 2)*
+
+- [ ] 03-02-PLAN.md — Theme-derived Chroma whole-file highlight + custom SGR-injecting match painter (keeps token fg under accent bg), dim/bright intensities (PRV-01 / SC-1 / SC-3)
 
 ### Phase 4: Workspace Persistence
 
@@ -200,7 +208,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
-| 3. Preview Pane | 0/2 | Not started | - |
+| 3. Preview Pane | 0/3 | Not started | - |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |
