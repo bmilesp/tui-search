@@ -15,6 +15,7 @@ Fast, accurate text/code search across multiple folders with safe multi-file fin
 - [x] User can search text/code across all workspace folders — _Validated in Phase 2: search-core (Enter → streaming `rg --json` results, virtualized grouped-by-file, 2000-cap)_
 - [x] User can filter results with space-delimited include globs and exclude globs (filenames and folder names), VS Code style — _Validated in Phase 2: search-core (include/exclude glob fields wired into `BuildArgs`)_
 - [x] Search is powered by ripgrep (shell-out) for speed and native glob/.gitignore handling — _Validated in Phase 2: search-core (`internal/search` argv builder + NDJSON stream, injection-safe `[]string` argv)_
+- [x] User can view a syntax-highlighted preview of files/matches — _Validated in Phase 3: preview-pane (PRV-01/PRV-02 — theme-derived Chroma highlight in a `tea.Cmd`, center-on-match with gutter, custom SGR match painter keeping token color under an accent block per D-03)_
 
 ### Active
 
@@ -22,7 +23,6 @@ Fast, accurate text/code search across multiple folders with safe multi-file fin
 - [ ] User can find & replace within a single file
 - [ ] User can find & replace across multiple files
 - [ ] Replace shows a diff preview, requires confirmation, and supports undo of the last replace batch
-- [ ] User can view a syntax-highlighted preview of files/matches
 - [ ] User can inline-edit the focused file in the preview pane
 - [ ] App ships with a Miami-1984 default theme and additional built-in switchable themes
 - [ ] User can switch themes at runtime
@@ -85,4 +85,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-21 after Phase 2 (search-core) completion*
+*Last updated: 2026-06-22 after Phase 3 (preview-pane) completion*
