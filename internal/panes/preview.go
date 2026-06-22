@@ -198,12 +198,21 @@ func (p *Preview) installContent() {
 }
 
 // centerOnMatch scrolls so the matched line sits at the vertical center of the
-// viewport, using the inner height (p.height). viewport.SetYOffset self-clamps to
-// [0, maxYOffset], so a match near the top/bottom of a file lands flush at the
-// edge instead of scrolling past it (D-10) — no EnsureVisible (Pitfall 4).
+// viewport, using the inner height p.height as the SINGLE source of truth (WR-05).
+// Previously this read p.vp.Height(), which only matches p.height because SetHeight
+// fans the value in for h>0; reading p.height directly keeps the documented basis
+// and the code in agreement even if the viewport height has not been set yet.
+// When the height is not yet known (p.height <= 0, e.g. centering before the first
+// resize), centering is a no-op — there is no meaningful center to scroll to and a
+// later SetHeight/Recenter re-runs the math. viewport.SetYOffset self-clamps to
+// [0, maxYOffset], so a match near the top/bottom of a file lands flush at the edge
+// instead of scrolling past it (D-10) — no EnsureVisible (Pitfall 4).
 func (p *Preview) centerOnMatch() {
+	if p.height <= 0 {
+		return
+	}
 	matchLine0 := p.matchLine1 - 1
-	p.vp.SetYOffset(matchLine0 - p.vp.Height()/2)
+	p.vp.SetYOffset(matchLine0 - p.height/2)
 }
 
 // renderGutter renders one line's gutter cell: a right-aligned line number in the

@@ -216,6 +216,32 @@ func TestPreviewMatchBlockTabAlignment(t *testing.T) {
 	}
 }
 
+// TestPreviewCenterUsesHeight (WR-05): centerOnMatch must use p.height as the
+// single source of truth, and be a no-op when the height is not yet known, rather
+// than depending on p.vp.Height() (which only happens to match because SetHeight
+// fans positive heights into the viewport).
+func TestPreviewCenterUsesHeight(t *testing.T) {
+	// Height not yet set (p.height == 0): centering is a no-op, no panic, YOffset 0.
+	noH := NewPreview(theme.NewStyles(theme.Miami1984()))
+	noH.SetWidth(60)
+	noH.Load(preview.PreviewLoadedMsg{
+		Epoch: 1, Lines: mkLines(100), LineNumber: 50, Lexed: true,
+	})
+	if got := noH.YOffset(); got != 0 {
+		t.Fatalf("centering before height is known must be a no-op (YOffset 0, WR-05); got %d", got)
+	}
+
+	// With a known height, centering uses p.height/2 (matches the documented basis).
+	p := newTestPreview() // H = 20
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch: 1, Lines: mkLines(100), LineNumber: 50, Lexed: true,
+	})
+	want := (50 - 1) - 20/2
+	if got := p.YOffset(); got != want {
+		t.Fatalf("center math must use p.height/2 (WR-05); got %d want %d", got, want)
+	}
+}
+
 // TestPreviewMatchBlockOverlapActiveWins (WR-04): a dim occurrence that PARTIALLY
 // overlaps the active span must never suppress the active highlight. The active
 // block must survive intact and dim blocks must be clipped to the non-active
