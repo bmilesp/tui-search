@@ -35,7 +35,7 @@ func writeTemp(t *testing.T, name string, b []byte) string {
 
 // loadedOrFail runs ReadAndHighlight and asserts it returned a PreviewLoadedMsg
 // (not an error/stale message), returning it for further field assertions.
-func loadedOrFail(t *testing.T, m search.Match, style any) PreviewLoadedMsg {
+func loadedOrFail(t *testing.T, m search.Match) PreviewLoadedMsg {
 	t.Helper()
 	st := MiamiChromaStyle(theme.Miami1984())
 	msg := ReadAndHighlight(1, m, 80, 40, st)
@@ -56,7 +56,7 @@ func TestLoad_Binary(t *testing.T) {
 	p := writeTemp(t, "blob.bin", []byte{0x00, 0x01, 0x02, 'h', 'i', 0x00, 0xff, 0xfe})
 	m := search.Match{Path: p, LineNumber: 1, Line: "hi"}
 
-	loaded := loadedOrFail(t, m, nil)
+	loaded := loadedOrFail(t, m)
 	if loaded.Lexed {
 		t.Fatalf("binary/non-UTF8 file must NOT be Lexed (D-08)")
 	}
@@ -77,7 +77,7 @@ func TestLoad_LargeDegrade(t *testing.T) {
 	p := writeTemp(t, "huge.go", big)
 	m := search.Match{Path: p, LineNumber: 1, Line: "package main"}
 
-	loaded := loadedOrFail(t, m, nil)
+	loaded := loadedOrFail(t, m)
 	if loaded.Lexed {
 		t.Fatalf("oversized file must NOT be Lexed (D-09)")
 	}
@@ -120,7 +120,7 @@ func TestHighlightFile_Go(t *testing.T) {
 	p := writeTemp(t, "main.go", []byte(src))
 	m := search.Match{Path: p, LineNumber: 4, Line: "\tprintln(\"hi\")"}
 
-	loaded := loadedOrFail(t, m, nil)
+	loaded := loadedOrFail(t, m)
 	if !loaded.Lexed {
 		t.Fatalf("a small Go file must be Chroma-highlighted (SC-1)")
 	}
