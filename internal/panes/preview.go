@@ -363,15 +363,42 @@ func (p *Preview) cellRangesFor(i, matchIdx int, term string) []cellBlock {
 			if e <= s {
 				continue
 			}
-			// Skip the occurrence that coincides with the opened (active) span so the
-			// opened hit reads brighter than the rest (D-04).
-			if hasActive && s == activeStart && e == activeEnd {
+			// The active (bright) block always wins where it overlaps a dim one
+			// (D-04). Clip this dim occurrence against the active span so it never
+			// suppresses or double-paints the opened match (WR-04). A dim block fully
+			// inside the active span is dropped; one that straddles a boundary is
+			// trimmed to the non-active remainder(s).
+			if hasActive {
+				for _, clip := range clipAgainst(s, e, activeStart, activeEnd) {
+					ranges = append(ranges, cellBlock{Start: clip.Start, End: clip.End, Active: false})
+				}
 				continue
 			}
 			ranges = append(ranges, cellBlock{Start: s, End: e, Active: false})
 		}
 	}
 	return ranges
+}
+
+// clipAgainst returns the parts of the half-open cell range [s,e) that do NOT
+// overlap the active span [as,ae). A range fully inside the active span yields no
+// parts (dropped); one that overlaps on one side yields the non-overlapping
+// remainder; one straddling the active span yields the left and right remainders.
+// This enforces "active wins where it overlaps a dim block" so a partially
+// overlapping dim occurrence can never suppress the active highlight (WR-04).
+func clipAgainst(s, e, as, ae int) []cellBlock {
+	// No overlap: keep the dim range as-is.
+	if e <= as || s >= ae {
+		return []cellBlock{{Start: s, End: e}}
+	}
+	var out []cellBlock
+	if s < as { // left remainder, before the active span
+		out = append(out, cellBlock{Start: s, End: as})
+	}
+	if e > ae { // right remainder, after the active span
+		out = append(out, cellBlock{Start: ae, End: e})
+	}
+	return out
 }
 
 // scanOccurrences returns the byte ranges of every non-overlapping occurrence of
@@ -448,6 +475,16 @@ func reassertBlockBg(span, open string) string {
 	return span
 }
 
+// rangeLess orders cell blocks by Start ascending; on an equal Start the active
+// block sorts first so the bright opened match is emitted before any dim block at
+// the same column and can never be skipped by the cursor advancing past it (WR-04).
+func rangeLess(a, b cellBlock) bool {
+	if a.Start != b.Start {
+		return a.Start < b.Start
+	}
+	return a.Active && !b.Active
+}
+
 // paintLineBlocks splices the match-block backgrounds into one already-rendered
 // content line over the given cell ranges, keeping the underlying token foreground
 // (D-03 / Option B). For each range it slices the line by CELL with ansi.Cut
@@ -458,10 +495,12 @@ func reassertBlockBg(span, open string) string {
 // reset (reassertBlockBg) so it does not die mid-span (CR-01). Ranges are applied
 // left-to-right; the bright (Active) block wins where it overlaps a dim one.
 func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
-	// Sort ranges by Start ascending so we can stitch left→right without overlap
-	// bookkeeping (active/dim overlaps are already de-duplicated by the caller).
+	// Sort ranges by Start ascending so we can stitch left→right. Dim ranges are
+	// already clipped against the active span by the caller (cellRangesFor), so they
+	// never overlap; on an exact-Start tie the active block sorts first so it can
+	// never be suppressed by a dim block advancing the cursor (WR-04).
 	for a := 1; a < len(ranges); a++ {
-		for b := a; b > 0 && ranges[b].Start < ranges[b-1].Start; b-- {
+		for b := a; b > 0 && rangeLess(ranges[b], ranges[b-1]); b-- {
 			ranges[b], ranges[b-1] = ranges[b-1], ranges[b]
 		}
 	}

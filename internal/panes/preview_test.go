@@ -216,6 +216,50 @@ func TestPreviewMatchBlockTabAlignment(t *testing.T) {
 	}
 }
 
+// TestPreviewMatchBlockOverlapActiveWins (WR-04): a dim occurrence that PARTIALLY
+// overlaps the active span must never suppress the active highlight. The active
+// block must survive intact and dim blocks must be clipped to the non-active
+// region. Line "abcabc": active submatch "bca" at [1,4); term "abc" occurs at
+// [0,3) (overlaps active) and [3,6) (disjoint).
+func TestPreviewMatchBlockOverlapActiveWins(t *testing.T) {
+	p := newTestPreview()
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch:      1,
+		Lines:      []string{"abcabc"},
+		LineNumber: 1,
+		Submatches: []search.ByteRange{{Start: 1, End: 4}}, // "bca"
+		Lexed:      false,
+	})
+	// Force the dim term to "abc" (overlaps the active "bca" at [1,4)).
+	ranges := p.cellRangesFor(0, 0, "abc")
+
+	var active *cellBlock
+	for i := range ranges {
+		if ranges[i].Active {
+			if active != nil {
+				t.Fatalf("expected exactly one active block; got >1 in %+v", ranges)
+			}
+			active = &ranges[i]
+		}
+	}
+	if active == nil {
+		t.Fatalf("active block must survive a partially-overlapping dim occurrence (WR-04); got %+v", ranges)
+	}
+	if active.Start != 1 || active.End != 4 {
+		t.Fatalf("active block must keep its full span [1,4); got [%d,%d) (WR-04)", active.Start, active.End)
+	}
+	// No dim block may overlap the active span [1,4).
+	for _, r := range ranges {
+		if r.Active {
+			continue
+		}
+		if r.Start < active.End && r.End > active.Start {
+			t.Fatalf("dim block [%d,%d) overlaps the active span [%d,%d) (WR-04); ranges=%+v",
+				r.Start, r.End, active.Start, active.End, ranges)
+		}
+	}
+}
+
 // TestPreviewGutterLargeFile (WR-03): a file with >99,999 lines must render its
 // real line numbers in full (the gutter grows to fit), never a wrong-but-plausible
 // truncation like "00000" for 100000. And when a number genuinely cannot fit the
