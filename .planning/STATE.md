@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-06-22T12:42:42.337Z"
+last_updated: "2026-06-22T12:51:50.342Z"
 last_activity: 2026-06-22
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 10
-  completed_plans: 8
+  completed_plans: 9
   percent: 29
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 ## Current Position
 
 Phase: 03 (preview-pane) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-06-22
 
-Progress: [████████░░] 80%
+Progress: [█████████░] 90%
 
 ## Performance Metrics
 
@@ -57,6 +57,7 @@ Progress: [████████░░] 80%
 | Phase 01 P03 | 4min | 3 tasks | 10 files |
 | Phase 01 P04 | 6min | 2 tasks | 5 files |
 | Phase 03 P00 | 9min | 3 tasks | 10 files |
+| Phase 03 P01 | 14min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -74,6 +75,8 @@ Recent decisions affecting current work:
 - [Phase ?]: [01-04]: ripgrep pre-flight gate (UI-03) runs at the plain terminal before tea.NewProgram (D-11); missing rg prints all install commands + optional [y/N] confirmed install; non-TTY/decline/failure exits non-zero. XDG config-path seam via adrg/xdg (path only; persistence Phase 4).
 - [Phase ?]: [03-00]: Wave 0 RED baseline for Phase 3 — chroma/v2 added (legitimacy-gated, go.sum committed), internal/preview contracts stubbed, ten RED tests seeded for SC-1..SC-4 + edge cases; 03-01/03-02 turn them GREEN.
 - [Phase ?]: [03-00]: go mod tidy deferred from Task 1 to Task 2 — Go strips a require with no importer; chroma committed via go get in T1, promoted to a direct require once the T2 stub imported it.
+- [Phase ?]: [03-01]: First runnable preview slice — load tea.Cmd (read+classify off Update, SC-4), LeftGutterFunc gutter, SetYOffset center-on-match with edge clamping (D-10); MatchVisible/MatchActive theme roles added now to unblock compilation, painter is 03-02.
+- [Phase ?]: [03-01]: selectAndLoad single reusable open seam (D-02, Phase 6 click reuse) + previewEpoch stale-drop guard (Pitfall 6); explicit-open-only (D-01).
 
 ### Pending Todos
 
@@ -100,6 +103,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-22T12:42:19.009Z
+Last session: 2026-06-22T12:51:29.634Z
 Stopped at: Phase 3 UI-SPEC approved
 Resume file: None

@@ -106,7 +106,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1)*
 
-- [ ] 03-01-PLAN.md — First runnable slice: load via tea.Cmd (binary/large degrade), gutter + center-on-match scroll, selection->load seam (PRV-02 / SC-4)
+- [x] 03-01-PLAN.md — First runnable slice: load via tea.Cmd (binary/large degrade), gutter + center-on-match scroll, selection->load seam (PRV-02 / SC-4)
 
 **Wave 3** *(blocked on Wave 2)*
 
@@ -208,7 +208,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
-| 3. Preview Pane | 1/3 | In Progress|  |
+| 3. Preview Pane | 2/3 | In Progress|  |
 | 4. Workspace Persistence | 0/2 | Not started | - |
 | 5. Replace Engine | 0/4 | Not started | - |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |

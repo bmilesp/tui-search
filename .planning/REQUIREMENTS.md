@@ -30,7 +30,7 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Preview
 
 - [ ] **PRV-01**: User can view a syntax-highlighted preview of the selected file/match
-- [ ] **PRV-02**: Preview centers on the matched line with surrounding context
+- [x] **PRV-02**: Preview centers on the matched line with surrounding context
 - [ ] **PRV-03**: User can inline-edit the focused file in the preview pane and save changes
 
 ### Replace
@@ -107,7 +107,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | SRCH-09 | Phase 2 | Pending |
 | UI-01 | Phase 2 | Pending |
 | PRV-01 | Phase 3 | Pending |
-| PRV-02 | Phase 3 | Pending |
+| PRV-02 | Phase 3 | Complete |
 | WS-01 | Phase 4 | Pending |
 | WS-02 | Phase 4 | Pending |
 | WS-03 | Phase 4 | Pending |
