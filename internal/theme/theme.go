@@ -21,6 +21,14 @@ type Theme struct {
 	SunsetPink     color.Color // sunset gradient stop (D-07)
 	SunsetPurple   color.Color // sunset gradient stop (D-07)
 	SunsetCyan     color.Color // sunset gradient stop (D-07)
+
+	// Match-highlight background anchors (Phase 3, D-04/D-05). Both are dark-mid so
+	// any Chroma token foreground — pale strings, bright keywords, dim comments —
+	// stays readable on top (SC-3); MatchBgActive reads clearly brighter than
+	// MatchBgDim. These are the ONLY new raw-hex anchors and live here, never in
+	// styles.go or the panes (SC-5).
+	MatchBgDim    color.Color // background under EVERY visible match occurrence (dim)
+	MatchBgActive color.Color // background under the OPENED match span (bright)
 }
 
 // Miami1984 returns the default theme palette: a restrained pastel-synth
@@ -43,5 +51,10 @@ func Miami1984() Theme {
 		SunsetPink:     lipgloss.Color("#ff7eb6"), // sunset gradient stop 1 (D-07)
 		SunsetPurple:   lipgloss.Color("#b794f6"), // sunset gradient stop 2 (D-07)
 		SunsetCyan:     lipgloss.Color("#7dd3fc"), // sunset gradient stop 3 (D-07)
+
+		// Match-block backgrounds (D-04/D-05 starting anchors): dim cyan-purple and a
+		// brighter darkened-cyan, both kept dark-mid for token-fg legibility (SC-3).
+		MatchBgDim:    lipgloss.Color("#3a3a5c"), // dim block under all visible matches
+		MatchBgActive: lipgloss.Color("#2d6a8a"), // bright block under the opened match
 	}
 }

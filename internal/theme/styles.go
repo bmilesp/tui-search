@@ -74,14 +74,16 @@ func NewStyles(t Theme) Styles {
 		CountHeader:      base.Foreground(t.FgText),                                    // P2-D02
 		FieldLabelActive: base.Foreground(t.AccentLavender).Bold(true),                 // P2-D15
 
-		// Phase 3 roles — one accent → one style, no new colors (SC-5). The two
-		// match-block backgrounds use the cyan accent at two intensities (faint =
-		// dim visible block; bold = brighter opened block); the SGR painter that
-		// applies them under match spans lands in 03-02. Gutter roles per D-07.
-		Gutter:          base.Foreground(t.BorderMuted).Faint(true),    // D-07 normal gutter
-		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true),  // D-07 matched-line marker
-		MatchVisible:    base.Background(t.BorderMuted),                // D-04 dim match block
-		MatchActive:     base.Background(t.AccentCyan).Foreground(t.BgCharcoal), // D-04 bright match block
+		// Phase 3 roles — one Theme field → one style, no new colors in styles.go
+		// (SC-5; the match-bg anchors live in theme.go). MatchVisible/MatchActive are
+		// BACKGROUND-ONLY (no fg/weight/underline) so the SGR painter (03-02) can keep
+		// the Chroma token foreground under the block (D-03). MatchActive's background
+		// is the brighter anchor so the opened match reads stronger (D-04). Gutter
+		// roles per D-07.
+		Gutter:          base.Foreground(t.BorderMuted).Faint(true),   // D-07 normal gutter
+		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true), // D-07 matched-line marker
+		MatchVisible:    base.Background(t.MatchBgDim),                 // D-04 dim match block (bg only)
+		MatchActive:     base.Background(t.MatchBgActive),             // D-04 bright match block (bg only)
 	}
 }
 
