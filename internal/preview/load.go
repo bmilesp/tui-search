@@ -82,6 +82,11 @@ func loadPreviewCmd(epoch int, m search.Match, innerW, innerH int, style *chroma
 // The Chroma path controls its own SGR output (we generate every escape) and is
 // exempt (T-03-02-01).
 func ReadAndHighlight(epoch int, m search.Match, innerW, innerH int, style *chroma.Style) tea.Msg {
+	// innerW/innerH are RESERVED for a future load-time truncation/centering pass
+	// (03-xx) and are intentionally unused here today: the pane currently does all
+	// center-on-match math from LineNumber and truncates at paint time. The seam is
+	// kept so that work can move into this off-loop Cmd without re-plumbing the
+	// signature; until then these are deliberately discarded (IN-01).
 	_ = innerW
 	_ = innerH
 
