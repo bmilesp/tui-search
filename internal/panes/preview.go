@@ -100,6 +100,7 @@ type Preview struct {
 	errored    bool
 	lexed      bool               // true when lines carry Chroma SGR (do not re-wrap in Base)
 	lines      []string           // per-line content (Chroma-colored when lexed, plain otherwise)
+	baseLines  []string           // tab-expanded rendered lines (no match blocks), built once per install (IN-02)
 	matchLine1 int                // 1-based matched line to center on
 	submatches []search.ByteRange // byte offsets of the opened match on matchLine1
 	notice     string             // "" or a degrade copy string (D-08/D-09)
@@ -169,17 +170,23 @@ func (p *Preview) SetError(_ preview.PreviewErrMsg) {
 	p.errored = true
 	p.loaded = false
 	p.lines = nil
+	p.baseLines = nil
 }
 
 // YOffset exposes the viewport's vertical scroll position so the center-on-match
 // math is assertable (used by the pane tests).
 func (p Preview) YOffset() int { return p.vp.YOffset() }
 
-// installContent feeds the plain content lines into the viewport and installs the
-// constant-width line-number gutter (D-07). The gutter width is recomputed from
-// the highest line number per content set so it stays constant within a render.
+// installContent builds the base (tab-expanded, no-match-block) content lines
+// ONCE, caches them on p.baseLines for repaintVisible to reuse (IN-02), feeds them
+// into the viewport so the viewport knows the line count for center-on-match
+// clamping, and installs the constant-width line-number gutter (D-07). The gutter
+// width is recomputed from the highest line number per content set so it stays
+// constant within a render. repaintVisible later overwrites only the visible lines
+// with their painted versions, reusing this same base slice instead of rebuilding.
 func (p *Preview) installContent() {
-	p.vp.SetContentLines(p.baseContentLines())
+	p.baseLines = p.baseContentLines()
+	p.vp.SetContentLines(p.baseLines)
 
 	numWidth := len(strconv.Itoa(len(p.lines)))
 	gutterW := numWidth + 1 // +1 reserves the matched-line marker column
@@ -278,7 +285,14 @@ func (p *Preview) repaintVisible() {
 		return
 	}
 
-	content := p.baseContentLines()
+	// Reuse the base lines installContent already built rather than rebuilding them
+	// (IN-02). Copy into a fresh slice so painting the visible window does not mutate
+	// the cached base (which a later repaint or recenter reuses).
+	if p.baseLines == nil {
+		p.baseLines = p.baseContentLines()
+	}
+	content := make([]string, len(p.baseLines))
+	copy(content, p.baseLines)
 
 	// The literal term to scan for on other visible lines (D-04 / Open Q3): the
 	// opened submatch's text on the matched line. No rg re-run — a client-side
