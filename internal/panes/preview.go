@@ -3,9 +3,11 @@ package panes
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/preview"
 	"tui-search/internal/search"
@@ -39,9 +41,10 @@ type Preview struct {
 	// loaded state (set by Load / cleared/overridden by SetError).
 	loaded     bool
 	errored    bool
-	lines      []string
+	lexed      bool               // true when lines carry Chroma SGR (do not re-wrap in Base)
+	lines      []string           // per-line content (Chroma-colored when lexed, plain otherwise)
 	matchLine1 int                // 1-based matched line to center on
-	submatches []search.ByteRange // byte offsets on the matched line (painter: 03-02)
+	submatches []search.ByteRange // byte offsets of the opened match on matchLine1
 	notice     string             // "" or a degrade copy string (D-08/D-09)
 }
 
@@ -78,6 +81,7 @@ func (p *Preview) SetHeight(h int) {
 func (p *Preview) Load(msg preview.PreviewLoadedMsg) {
 	p.loaded = true
 	p.errored = false
+	p.lexed = msg.Lexed
 	p.lines = msg.Lines
 	p.matchLine1 = msg.LineNumber
 	p.submatches = msg.Submatches
@@ -85,6 +89,7 @@ func (p *Preview) Load(msg preview.PreviewLoadedMsg) {
 
 	p.installContent()
 	p.centerOnMatch()
+	p.repaintVisible()
 }
 
 // Recenter re-centers the viewport on a new matched line WITHOUT reloading the
@@ -98,6 +103,7 @@ func (p *Preview) Recenter(lineNumber int, submatches []search.ByteRange) {
 	p.submatches = submatches
 	p.installContent() // gutter marker depends on the matched line
 	p.centerOnMatch()
+	p.repaintVisible()
 }
 
 // SetError drives the two-line error state (file moved/unreadable between search
@@ -116,7 +122,7 @@ func (p Preview) YOffset() int { return p.vp.YOffset() }
 // constant-width line-number gutter (D-07). The gutter width is recomputed from
 // the highest line number per content set so it stays constant within a render.
 func (p *Preview) installContent() {
-	p.vp.SetContentLines(plainContentLines(p.styles, p.lines))
+	p.vp.SetContentLines(p.baseContentLines())
 
 	numWidth := len(strconv.Itoa(len(p.lines)))
 	gutterW := numWidth + 1 // +1 reserves the matched-line marker column
@@ -170,14 +176,241 @@ func renderGutter(s theme.Styles, ctx viewport.GutterContext, gutterW, matchIdx 
 	return s.Gutter.Render(" ") + s.Gutter.Render(num) + " "
 }
 
-// plainContentLines paints each source line as plain FgText for this phase (no
-// Chroma, no match-background block yet — 03-02 adds those).
-func plainContentLines(s theme.Styles, lines []string) []string {
-	out := make([]string, len(lines))
-	for i, ln := range lines {
-		out[i] = s.Base.Render(ln)
+// baseContentLines returns the per-line content WITHOUT match blocks. Lexed lines
+// already carry their Chroma SGR (and an embedded BgCharcoal surface) and are used
+// verbatim; plain lines are wrapped in Base so they get FgText on charcoal. The
+// match painter (repaintVisible) splices the highlight blocks over the visible
+// slice of these lines afterward.
+func (p *Preview) baseContentLines() []string {
+	out := make([]string, len(p.lines))
+	for i, ln := range p.lines {
+		if p.lexed {
+			out[i] = ln
+		} else {
+			out[i] = p.styles.Base.Render(ln)
+		}
 	}
 	return out
+}
+
+// repaintVisible re-renders ONLY the lines currently in the viewport window with
+// the match-background blocks spliced in (SC-4 viewport-only). The opened match
+// span on matchLine1 gets the bright MatchActive block; every other occurrence of
+// the same term on a visible line gets the dim MatchVisible block (D-04). The
+// painter keeps the underlying (Chroma) token foreground by injecting the block's
+// background SGR around the unchanged colored run rather than re-rendering stripped
+// text (D-03 / Option B). Non-visible lines keep their base rendering.
+func (p *Preview) repaintVisible() {
+	if !p.loaded || len(p.lines) == 0 {
+		return
+	}
+
+	content := p.baseContentLines()
+
+	// The literal term to scan for on other visible lines (D-04 / Open Q3): the
+	// opened submatch's text on the matched line. No rg re-run — a client-side
+	// literal scan of the visible lines supplies the dim occurrences.
+	term := p.openedTerm()
+
+	top := p.vp.YOffset()
+	bottom := top + p.vp.Height()
+	if bottom > len(content) {
+		bottom = len(content)
+	}
+	if top < 0 {
+		top = 0
+	}
+
+	matchIdx := p.matchLine1 - 1
+	for i := top; i < bottom; i++ {
+		ranges := p.cellRangesFor(i, matchIdx, term)
+		if len(ranges) == 0 {
+			continue
+		}
+		content[i] = paintLineBlocks(p.styles, content[i], ranges)
+	}
+	p.vp.SetContentLines(content)
+}
+
+// openedTerm returns the literal text of the opened match on the matched line,
+// derived from the first submatch's byte offsets into that source line. Empty when
+// there is no submatch or the matched line is out of range.
+func (p *Preview) openedTerm() string {
+	if len(p.submatches) == 0 {
+		return ""
+	}
+	idx := p.matchLine1 - 1
+	if idx < 0 || idx >= len(p.lines) {
+		return ""
+	}
+	src := ansi.Strip(p.lines[idx]) // source text (no-op for plain lines)
+	sm := p.submatches[0]
+	start, end := sm.Start, sm.End
+	if start < 0 {
+		start = 0
+	}
+	if end > len(src) {
+		end = len(src)
+	}
+	if start >= end {
+		return ""
+	}
+	return src[start:end]
+}
+
+// cellBlock is a half-open [Start,End) cell range to highlight, plus whether it is
+// the opened (active/bright) span or a dim visible occurrence.
+type cellBlock struct {
+	Start, End int
+	Active     bool
+}
+
+// cellRangesFor computes the highlight cell ranges for content line index i. The
+// matched line contributes its opened submatch as the BRIGHT (active) block; every
+// line (including the matched one) contributes DIM blocks for other occurrences of
+// term, excluding the cell span already claimed by the active block.
+func (p *Preview) cellRangesFor(i, matchIdx int, term string) []cellBlock {
+	src := ansi.Strip(p.lines[i])
+	var ranges []cellBlock
+
+	var activeStart, activeEnd int
+	hasActive := false
+	if i == matchIdx && len(p.submatches) > 0 {
+		sm := p.submatches[0]
+		s, e := byteRangeToCells(src, sm.Start, sm.End)
+		if e > s {
+			activeStart, activeEnd = s, e
+			hasActive = true
+			ranges = append(ranges, cellBlock{Start: s, End: e, Active: true})
+		}
+	}
+
+	if term != "" {
+		for _, occ := range scanOccurrences(src, term) {
+			s, e := byteRangeToCells(src, occ.Start, occ.End)
+			if e <= s {
+				continue
+			}
+			// Skip the occurrence that coincides with the opened (active) span so the
+			// opened hit reads brighter than the rest (D-04).
+			if hasActive && s == activeStart && e == activeEnd {
+				continue
+			}
+			ranges = append(ranges, cellBlock{Start: s, End: e, Active: false})
+		}
+	}
+	return ranges
+}
+
+// scanOccurrences returns the byte ranges of every non-overlapping occurrence of
+// term in s (a literal scan — no rg, Open Q3).
+func scanOccurrences(s, term string) []search.ByteRange {
+	if term == "" {
+		return nil
+	}
+	var out []search.ByteRange
+	from := 0
+	for {
+		idx := strings.Index(s[from:], term)
+		if idx < 0 {
+			break
+		}
+		start := from + idx
+		end := start + len(term)
+		out = append(out, search.ByteRange{Start: start, End: end})
+		from = end
+	}
+	return out
+}
+
+// byteRangeToCells converts a byte range into src (the ANSI-stripped source line)
+// to a half-open cell-column range, mirroring the byte→rune→cell discipline in
+// search/highlight.go (rg reports BYTE offsets; cells differ on multibyte/CJK/tab
+// lines — Pitfall 3). It clamps to valid rune boundaries and the line length.
+func byteRangeToCells(src string, start, end int) (int, int) {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(src) {
+		end = len(src)
+	}
+	for end > 0 && end <= len(src) && !utf8.RuneStart(safeByte(src, end-1)) {
+		end--
+	}
+	for start > 0 && start < len(src) && !utf8.RuneStart(src[start]) {
+		start--
+	}
+	if start >= end {
+		return 0, 0
+	}
+	cs := ansi.StringWidth(src[:start])
+	ce := ansi.StringWidth(src[:end])
+	return cs, ce
+}
+
+// safeByte returns src[i] or 0 when i is out of range, so the rune-boundary clamp
+// never panics on an end offset exactly at len(src).
+func safeByte(src string, i int) byte {
+	if i < 0 || i >= len(src) {
+		return 0
+	}
+	return src[i]
+}
+
+// paintLineBlocks splices the match-block backgrounds into one already-rendered
+// content line over the given cell ranges, keeping the underlying token foreground
+// (D-03 / Option B). For each range it slices the line by CELL with ansi.Cut
+// (ANSI-aware, never breaks an escape) and wraps the slice with the block style's
+// opening SGR + the unchanged colored run + a full reset, so the background block
+// sits UNDER the existing fg rather than replacing it. Ranges are applied
+// left-to-right; the bright (Active) block wins where it overlaps a dim one.
+func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
+	// Sort ranges by Start ascending so we can stitch left→right without overlap
+	// bookkeeping (active/dim overlaps are already de-duplicated by the caller).
+	for a := 1; a < len(ranges); a++ {
+		for b := a; b > 0 && ranges[b].Start < ranges[b-1].Start; b-- {
+			ranges[b], ranges[b-1] = ranges[b-1], ranges[b]
+		}
+	}
+
+	totalCells := ansi.StringWidth(line)
+	var out strings.Builder
+	cursor := 0
+	for _, r := range ranges {
+		if r.Start < cursor || r.Start >= r.End {
+			continue // overlapping/empty — skip defensively
+		}
+		// Unhighlighted gap before this block, verbatim (keeps its Chroma SGR).
+		if r.Start > cursor {
+			out.WriteString(ansi.Cut(line, cursor, r.Start))
+		}
+		span := ansi.Cut(line, r.Start, r.End)
+		out.WriteString(blockOpenSGR(s, r.Active))
+		out.WriteString(span)
+		out.WriteString(ansi.ResetStyle)
+		cursor = r.End
+	}
+	if cursor < totalCells {
+		out.WriteString(ansi.Cut(line, cursor, totalCells))
+	}
+	return out.String()
+}
+
+// blockOpenSGR returns the opening SGR escape of the match-block style (active =
+// MatchActive, dim = MatchVisible) by rendering a sentinel and taking the prefix up
+// to and including the first 'm' — the same extraction the pane test keys on. This
+// reads the background (and the role's inherited fg) from the injected Styles, so
+// no raw hex appears in this pane (SC-5).
+func blockOpenSGR(s theme.Styles, active bool) string {
+	style := s.MatchVisible
+	if active {
+		style = s.MatchActive
+	}
+	rendered := style.Render(" ")
+	if i := strings.IndexByte(rendered, 'm'); i >= 0 {
+		return rendered[:i+1]
+	}
+	return ""
 }
 
 // View renders the bordered preview shell for the current state. Focus changes
