@@ -19,11 +19,23 @@ import (
 // number alignment holds.
 const gutterMarker = "▸"
 
-// gutter width bounds (UI-SPEC §Spacing): dynamic len(str(lastLineNo))+1, clamped.
+// gutter width bounds (UI-SPEC §Spacing): width is dynamic —
+// len(str(lastLineNo))+1 (marker column) — floored at gutterMinWidth and ceilinged
+// at gutterMaxWidth. The ceiling fits a 9-digit line number (999,999,999 lines +
+// marker), so it grows to fit any real file's numbers rather than silently
+// dropping high-order digits (WR-03). The ceiling only guards against absurd
+// inputs; when even it is exceeded, renderGutter shows an unambiguous overflow
+// indicator instead of a wrong-but-plausible number.
 const (
 	gutterMinWidth = 4
-	gutterMaxWidth = 6
+	gutterMaxWidth = 10
 )
+
+// gutterOverflow is the unambiguous "this number does not fit" indicator the
+// gutter shows instead of silently truncating a line number to its low digits
+// (WR-03). It is intentionally non-numeric so it can never be mistaken for a real
+// line number.
+const gutterOverflow = "…"
 
 // tabWidth is the fixed column expansion for a tab before the byte→cell match
 // math, mirroring search/highlight.go's tabWidth so the preview and results panes
@@ -210,7 +222,11 @@ func renderGutter(s theme.Styles, ctx viewport.GutterContext, gutterW, matchIdx 
 	}
 	numStr := strconv.Itoa(ctx.Index + 1) // Index is 0-based; numbers are 1-based
 	if len(numStr) > numField {
-		numStr = numStr[len(numStr)-numField:] // keep the low digits if cramped
+		// The number does not fit even after the gutter grew to gutterMaxWidth.
+		// Show an unambiguous overflow indicator rather than silently dropping
+		// high-order digits, which would display a wrong-but-plausible line number
+		// (WR-03). The indicator is right-aligned in the available field.
+		numStr = gutterOverflow
 	}
 	num := strings.Repeat(" ", numField-len(numStr)) + numStr
 

@@ -1,8 +1,12 @@
 package panes
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+
+	"charm.land/bubbles/v2/viewport"
+	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/preview"
 	"tui-search/internal/search"
@@ -211,6 +215,48 @@ func TestPreviewMatchBlockTabAlignment(t *testing.T) {
 		t.Fatalf("matched text must still render; got:\n%q", out)
 	}
 }
+
+// TestPreviewGutterLargeFile (WR-03): a file with >99,999 lines must render its
+// real line numbers in full (the gutter grows to fit), never a wrong-but-plausible
+// truncation like "00000" for 100000. And when a number genuinely cannot fit the
+// gutter shows the unambiguous overflow indicator, not low digits.
+func TestPreviewGutterLargeFile(t *testing.T) {
+	s := theme.NewStyles(theme.Miami1984())
+
+	// 100000 lines → gutterW = len("100000")+1 = 7 (≤ gutterMaxWidth). The number
+	// 100000 must render in full, with no high-order digits dropped.
+	const total = 100000
+	gutterW := len(strconv.Itoa(total)) + 1
+	if gutterW < gutterMinWidth {
+		gutterW = gutterMinWidth
+	}
+	if gutterW > gutterMaxWidth {
+		gutterW = gutterMaxWidth
+	}
+	ctx := viewport.GutterContext{Index: total - 1} // line 100000 (0-based)
+	got := stripANSI(renderGutter(s, ctx, gutterW, -1))
+	if !strings.Contains(got, "100000") {
+		t.Fatalf("gutter must show the full line number 100000 (WR-03); got %q", got)
+	}
+	// The truncation bug would have produced "00000" (low 5 digits) without "100000".
+	if strings.TrimSpace(got) == "00000" {
+		t.Fatalf("gutter must not silently drop high-order digits (WR-03); got %q", got)
+	}
+
+	// Overflow path: a number wider than the gutter field shows the indicator, not
+	// its low digits. Force a cramped field (gutterW too small for the number).
+	cramped := stripANSI(renderGutter(s, viewport.GutterContext{Index: 1234567}, gutterMinWidth, -1))
+	if strings.Contains(cramped, "234") { // low digits of 1234568 would be wrong-but-plausible
+		t.Fatalf("cramped gutter must not show wrong-but-plausible low digits (WR-03); got %q", cramped)
+	}
+	if !strings.Contains(cramped, gutterOverflow) {
+		t.Fatalf("cramped gutter must show the overflow indicator %q (WR-03); got %q", gutterOverflow, cramped)
+	}
+}
+
+// stripANSI removes SGR escapes so gutter-number assertions key on the visible
+// text only.
+func stripANSI(s string) string { return ansi.Strip(s) }
 
 // ansiBgOf extracts the leading SGR prefix of a rendered probe so the assertion
 // keys on the background escape, not the wrapped text (which truncation/painting
