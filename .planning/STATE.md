@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
+status: verifying
 stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-06-22T12:51:50.342Z"
+last_updated: "2026-06-22T13:00:48.308Z"
 last_activity: 2026-06-22
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 10
-  completed_plans: 9
-  percent: 29
+  completed_plans: 10
+  percent: 43
 ---
 
 # Project State
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 
 Phase: 03 (preview-pane) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-06-22
 
-Progress: [█████████░] 90%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -58,6 +58,7 @@ Progress: [█████████░] 90%
 | Phase 01 P04 | 6min | 2 tasks | 5 files |
 | Phase 03 P00 | 9min | 3 tasks | 10 files |
 | Phase 03 P01 | 14min | 3 tasks | 4 files |
+| Phase 03 P02 | 8min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -77,6 +78,8 @@ Recent decisions affecting current work:
 - [Phase ?]: [03-00]: go mod tidy deferred from Task 1 to Task 2 — Go strips a require with no importer; chroma committed via go get in T1, promoted to a direct require once the T2 stub imported it.
 - [Phase ?]: [03-01]: First runnable preview slice — load tea.Cmd (read+classify off Update, SC-4), LeftGutterFunc gutter, SetYOffset center-on-match with edge clamping (D-10); MatchVisible/MatchActive theme roles added now to unblock compilation, painter is 03-02.
 - [Phase ?]: [03-01]: selectAndLoad single reusable open seam (D-02, Phase 6 click reuse) + previewEpoch stale-drop guard (Pitfall 6); explicit-open-only (D-01).
+- [Phase ?]: [03-02]: Theme-following Chroma highlight — MiamiChromaStyle derives every token color from theme accents via colorToHex (high-byte RGBA, matches SC-1 test); whole-file lex once with TTY16m, .md as source (D-06).
+- [Phase ?]: [03-02]: Match-block painter is Option B (D-03) — ansi.Cut splices accent bg around the unchanged Chroma run keeping token fg; stock SetHighlights/StyleRanges/StyleRunes avoided. Anchors #3a3a5c/#2d6a8a in theme.go only (SC-5).
 
 ### Pending Todos
 
@@ -103,6 +106,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-22T12:51:29.634Z
+Last session: 2026-06-22T13:00:42.349Z
 Stopped at: Phase 3 UI-SPEC approved
 Resume file: None
