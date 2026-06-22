@@ -1,0 +1,153 @@
+package panes
+
+import (
+	"strings"
+	"testing"
+
+	"tui-search/internal/preview"
+	"tui-search/internal/search"
+	"tui-search/internal/theme"
+)
+
+// Wave 0 (plan 03-00) RED tests for the preview pane render contract. They mirror
+// results_layout_test.go: construct the pane via NewPreview(theme.NewStyles(...)),
+// set inner dims, feed a canned preview.PreviewLoadedMsg / error, and assert on
+// View(focused) substrings + the center-on-match YOffset math.
+//
+// They reference pane methods that DON'T EXIST in Wave 0 — Preview.Load,
+// Preview.SetError, Preview.YOffset — so they FAIL to compile (RED) until plan
+// 03-01 (gutter + center + state) adds them. That compile-RED is the intended
+// Wave 0 state. NO real file I/O — canned msgs only.
+
+// newTestPreview builds a preview pane wide/tall enough that single-line copy is
+// not soft-wrapped, mirroring newTestResults.
+func newTestPreview() Preview {
+	s := theme.NewStyles(theme.Miami1984())
+	p := NewPreview(s)
+	p.SetWidth(60)
+	p.SetHeight(20) // inner height H — center math uses H/2
+	return p
+}
+
+// mkLines returns n numbered plain lines so center/clamp math is deterministic.
+func mkLines(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = "line content row"
+	}
+	return out
+}
+
+// TestPreviewCenterOnMatch (PRV-02 / SC-2): after Load with a mid-file match and
+// inner height H, the viewport YOffset must center the match (matchLine0 - H/2)
+// so context lines appear above and below it.
+func TestPreviewCenterOnMatch(t *testing.T) {
+	p := newTestPreview() // H = 20
+	const matchLine = 50  // 1-based, mid-file
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch:      1,
+		Lines:      mkLines(100),
+		LineNumber: matchLine,
+		Submatches: []search.ByteRange{{Start: 0, End: 4}},
+		Lexed:      true,
+	})
+
+	matchLine0 := matchLine - 1 // 0-based
+	want := matchLine0 - 20/2   // H/2 above the match
+	if got := p.YOffset(); got != want {
+		t.Fatalf("center-on-match: YOffset = %d, want %d (matchLine0 %d - H/2)",
+			got, want, matchLine0)
+	}
+}
+
+// TestPreviewCenterClamp (D-10): a match on line 1 clamps YOffset to 0 (no scroll
+// above top); a match near EOF clamps to the max offset (no scroll past bottom).
+func TestPreviewCenterClamp(t *testing.T) {
+	// Match at line 1 → cannot scroll above the top.
+	top := newTestPreview()
+	top.Load(preview.PreviewLoadedMsg{
+		Epoch: 1, Lines: mkLines(100), LineNumber: 1, Lexed: true,
+	})
+	if got := top.YOffset(); got != 0 {
+		t.Fatalf("match at line 1 must clamp YOffset to 0 (D-10); got %d", got)
+	}
+
+	// Match at the last line → clamp to the maximum offset (lines - H), never past.
+	bottom := newTestPreview() // H = 20
+	bottom.Load(preview.PreviewLoadedMsg{
+		Epoch: 1, Lines: mkLines(100), LineNumber: 100, Lexed: true,
+	})
+	maxOffset := 100 - 20
+	if got := bottom.YOffset(); got != maxOffset {
+		t.Fatalf("match near EOF must clamp YOffset to max (%d) (D-10); got %d",
+			maxOffset, got)
+	}
+}
+
+// TestPreviewGutter (D-07): View shows right-aligned line numbers and the matched
+// line carries the marker glyph in the GutterMatchLine style.
+func TestPreviewGutter(t *testing.T) {
+	p := newTestPreview()
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch: 1, Lines: mkLines(30), LineNumber: 5, Lexed: true,
+	})
+	out := p.View(true)
+	// A line number from the visible window must render in the gutter.
+	if !strings.Contains(out, "5") {
+		t.Fatalf("gutter must render line numbers (D-07); got:\n%s", out)
+	}
+	// The matched-line marker glyph must appear (the gutter marker column, D-07).
+	if !strings.Contains(out, "▸") {
+		t.Fatalf("matched line must show the gutter marker glyph (D-07); got:\n%s", out)
+	}
+}
+
+// TestPreviewMatchBlock (D-03 / D-04 / SC-3): the matched span on the matched
+// line carries the accent match-block background; the opened match is rendered
+// with the active (brighter) block, distinct from other visible occurrences.
+func TestPreviewMatchBlock(t *testing.T) {
+	p := newTestPreview()
+	// "needle here and needle there" — two occurrences; only the matched span
+	// (the first, per Submatches) is the OPENED match → MatchActive; any other
+	// visible occurrence would use MatchVisible.
+	lines := []string{"needle here and needle there"}
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch:      1,
+		Lines:      lines,
+		LineNumber: 1,
+		Submatches: []search.ByteRange{{Start: 0, End: 6}}, // "needle"
+		Lexed:      true,
+	})
+	out := p.View(true)
+
+	s := theme.NewStyles(theme.Miami1984())
+	// The active match block applies its background SGR somewhere in the output.
+	activeProbe := s.MatchActive.Render("needle")
+	if !strings.Contains(out, ansiBgOf(activeProbe)) {
+		t.Fatalf("opened match span must carry the active match-block background (D-04/SC-3); got:\n%s", out)
+	}
+}
+
+// ansiBgOf extracts the leading SGR prefix of a rendered probe so the assertion
+// keys on the background escape, not the wrapped text (which truncation/painting
+// may alter). It returns the substring up to and including the first 'm'.
+func ansiBgOf(rendered string) string {
+	if i := strings.IndexByte(rendered, 'm'); i >= 0 {
+		return rendered[:i+1]
+	}
+	return rendered
+}
+
+// TestPreviewError (error copy): a PreviewErrMsg drives the two-line error state
+// with the verbatim UI-SPEC copy (problem + next step).
+func TestPreviewError(t *testing.T) {
+	p := newTestPreview()
+	p.SetError(preview.PreviewErrMsg{Epoch: 1})
+	out := p.View(true)
+	if !strings.Contains(out, "Couldn't open this file.") {
+		t.Fatalf("error state must show the verbatim problem copy; got:\n%s", out)
+	}
+	if !strings.Contains(out, "pick another result.") {
+		t.Fatalf("error state must show the verbatim next-step copy; got:\n%s", out)
+	}
+}
