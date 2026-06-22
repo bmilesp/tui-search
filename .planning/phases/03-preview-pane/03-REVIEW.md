@@ -20,7 +20,8 @@ findings:
   warning: 5
   info: 3
   total: 9
-status: issues_found
+status: resolved
+resolution: "All 9 findings fixed in commits 3535e2b..d6f95af (CR-01 + WR-01..05 + IN-01..03); full suite green, continuity/regression tests added."
 ---
 
 # Phase 3: Code Review Report
