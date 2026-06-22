@@ -25,6 +25,51 @@ const (
 	gutterMaxWidth = 6
 )
 
+// tabWidth is the fixed column expansion for a tab before the byte→cell match
+// math, mirroring search/highlight.go's tabWidth so the preview and results panes
+// expand tabs identically (WR-02). Without expansion ansi.StringWidth("\t") == 0,
+// so a match on a tab-indented line (the dominant case in source) would land to
+// the left of the rendered text.
+const tabWidth = 4
+
+// tabSpaces is tabWidth literal spaces, the expansion target for a tab.
+var tabSpaces = strings.Repeat(" ", tabWidth)
+
+// expandTabs replaces every literal tab in a (possibly ANSI-colored) rendered line
+// with tabWidth spaces. ANSI escape sequences never contain a literal tab byte, so
+// a plain ReplaceAll is safe and leaves the SGR codes intact while making the
+// rendered cell positions agree with the terminal (WR-02).
+func expandTabs(line string) string {
+	if strings.IndexByte(line, '\t') < 0 {
+		return line
+	}
+	return strings.ReplaceAll(line, "\t", tabSpaces)
+}
+
+// shiftForTabs recomputes submatch byte offsets after tabs in src (the
+// ANSI-stripped source line) are expanded to tabWidth spaces, mirroring
+// search/highlight.go's shiftForTabs. Each tab byte before an offset adds
+// (tabWidth-1) bytes (WR-02).
+func shiftForTabs(src string, ranges []search.ByteRange) []search.ByteRange {
+	if strings.IndexByte(src, '\t') < 0 {
+		return ranges
+	}
+	added := func(off int) int {
+		extra := 0
+		for i := 0; i < off && i < len(src); i++ {
+			if src[i] == '\t' {
+				extra += tabWidth - 1
+			}
+		}
+		return extra
+	}
+	out := make([]search.ByteRange, len(ranges))
+	for i, r := range ranges {
+		out[i] = search.ByteRange{Start: r.Start + added(r.Start), End: r.End + added(r.End)}
+	}
+	return out
+}
+
 // Preview is the right-hand pane: a Bubbles viewport shell with a line-number
 // gutter and center-on-match scrolling. It holds a small state machine — empty
 // (nothing loaded) / errored / loaded(+optional degrade notice) — and renders the
@@ -184,10 +229,13 @@ func renderGutter(s theme.Styles, ctx viewport.GutterContext, gutterW, matchIdx 
 func (p *Preview) baseContentLines() []string {
 	out := make([]string, len(p.lines))
 	for i, ln := range p.lines {
+		// Expand tabs to spaces so the painted match blocks align with the rendered
+		// text on tab-indented lines (WR-02). The byte→cell math in cellRangesFor
+		// shifts submatch offsets the same way, so paint ranges and content agree.
 		if p.lexed {
-			out[i] = ln
+			out[i] = expandTabs(ln)
 		} else {
-			out[i] = p.styles.Base.Render(ln)
+			out[i] = p.styles.Base.Render(expandTabs(ln))
 		}
 	}
 	return out
@@ -233,8 +281,10 @@ func (p *Preview) repaintVisible() {
 }
 
 // openedTerm returns the literal text of the opened match on the matched line,
-// derived from the first submatch's byte offsets into that source line. Empty when
-// there is no submatch or the matched line is out of range.
+// derived from the first submatch's byte offsets into that source line. Tabs in
+// the term are expanded to spaces (WR-02) so the literal scan in cellRangesFor
+// matches the tab-expanded source lines. Empty when there is no submatch or the
+// matched line is out of range.
 func (p *Preview) openedTerm() string {
 	if len(p.submatches) == 0 {
 		return ""
@@ -243,7 +293,7 @@ func (p *Preview) openedTerm() string {
 	if idx < 0 || idx >= len(p.lines) {
 		return ""
 	}
-	src := ansi.Strip(p.lines[idx]) // source text (no-op for plain lines)
+	src := ansi.Strip(p.lines[idx]) // ORIGINAL source text (no-op for plain lines)
 	sm := p.submatches[0]
 	start, end := sm.Start, sm.End
 	if start < 0 {
@@ -255,7 +305,8 @@ func (p *Preview) openedTerm() string {
 	if start >= end {
 		return ""
 	}
-	return src[start:end]
+	// Expand tabs so the term matches the tab-expanded source scanned downstream.
+	return expandTabs(src[start:end])
 }
 
 // cellBlock is a half-open [Start,End) cell range to highlight, plus whether it is
@@ -270,13 +321,18 @@ type cellBlock struct {
 // line (including the matched one) contributes DIM blocks for other occurrences of
 // term, excluding the cell span already claimed by the active block.
 func (p *Preview) cellRangesFor(i, matchIdx int, term string) []cellBlock {
-	src := ansi.Strip(p.lines[i])
+	origSrc := ansi.Strip(p.lines[i]) // ORIGINAL source (tabs intact)
+	// expSrc is the tab-expanded source, matching the tab-expanded content lines
+	// the painter slices by cell (WR-02). All cell math and the literal scan below
+	// run against expSrc; submatch byte offsets are shifted to index into it too.
+	src := expandTabs(origSrc)
 	var ranges []cellBlock
 
 	var activeStart, activeEnd int
 	hasActive := false
 	if i == matchIdx && len(p.submatches) > 0 {
-		sm := p.submatches[0]
+		// Shift the opened submatch offsets to account for tab expansion in src.
+		sm := shiftForTabs(origSrc, p.submatches[:1])[0]
 		s, e := byteRangeToCells(src, sm.Start, sm.End)
 		if e > s {
 			activeStart, activeEnd = s, e

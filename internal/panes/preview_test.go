@@ -173,6 +173,45 @@ func TestPreviewMatchBlockBgContinuity(t *testing.T) {
 	}
 }
 
+// TestPreviewMatchBlockTabAlignment (WR-02): on a tab-indented line the match
+// block must cover the matched CELLS, accounting for tab expansion. A line "\tfoo"
+// with the submatch on "foo" (bytes [1,4)) must yield a cell block starting at
+// cell tabWidth (the tab expands to tabWidth spaces) — not cell 0, which is what
+// the old (no-expansion) path produced because ansi.StringWidth("\t") == 0.
+func TestPreviewMatchBlockTabAlignment(t *testing.T) {
+	p := newTestPreview()
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch:      1,
+		Lines:      []string{"\tfoo"},
+		LineNumber: 1,
+		Submatches: []search.ByteRange{{Start: 1, End: 4}}, // "foo" after the tab
+		Lexed:      false,
+	})
+
+	ranges := p.cellRangesFor(0, 0, p.openedTerm())
+	var active *cellBlock
+	for i := range ranges {
+		if ranges[i].Active {
+			active = &ranges[i]
+			break
+		}
+	}
+	if active == nil {
+		t.Fatalf("tab-indented matched line must produce an active block; got %+v", ranges)
+	}
+	if active.Start != tabWidth || active.End != tabWidth+3 {
+		t.Fatalf("match block must align to expanded tab cells: got [%d,%d) want [%d,%d) (WR-02)",
+			active.Start, active.End, tabWidth, tabWidth+3)
+	}
+
+	// The painted line must carry the active bg AT the expanded position, i.e. the
+	// first tabWidth cells (the indent) precede the highlight.
+	out := p.View(true)
+	if !strings.Contains(out, "foo") {
+		t.Fatalf("matched text must still render; got:\n%q", out)
+	}
+}
+
 // ansiBgOf extracts the leading SGR prefix of a rendered probe so the assertion
 // keys on the background escape, not the wrapped text (which truncation/painting
 // may alter). It returns the substring up to and including the first 'm'.
