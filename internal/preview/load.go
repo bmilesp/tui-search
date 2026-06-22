@@ -34,6 +34,15 @@ const (
 	noticeBinary = "Binary or unrecognized file — showing plain text."
 )
 
+// LoadCmd is the package's exported entry point for the app's selection seam: it
+// returns the load tea.Cmd for a selected match. It is a thin wrapper over the
+// unexported loadPreviewCmd so internal/app (and Phase 6 left-click via the
+// app's selectAndLoad helper, D-02) can emit the load without reaching into
+// package internals.
+func LoadCmd(epoch int, m search.Match, innerW, innerH int, style *chroma.Style) tea.Cmd {
+	return loadPreviewCmd(epoch, m, innerW, innerH, style)
+}
+
 // loadPreviewCmd returns the tea.Cmd that reads + classifies the selected match's
 // file OFF the Update loop and emits an epoch-stamped PreviewLoadedMsg (or a
 // PreviewErrMsg on read failure). ALL I/O happens inside the returned closure —

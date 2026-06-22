@@ -13,8 +13,10 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/alecthomas/chroma/v2"
 
 	"tui-search/internal/panes"
+	"tui-search/internal/preview"
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
 )
@@ -68,6 +70,12 @@ type Model struct {
 	selected    search.Match // last Enter-selected match (SRCH-07)
 	hasSelected bool
 
+	// Phase 3 preview slice.
+	previewEpoch int           // bumped on every open; stamps + stale-guards the load
+	lastInnerW   int           // preview viewport inner width (truncation context)
+	lastInnerH   int           // preview viewport inner height (center-on-match context)
+	chromaStyle  *chroma.Style // theme-derived Chroma style, built once (SC-1); 03-02 uses it
+
 	// startSearchFn is the rg-launch seam (defaults to search.StartSearch). Tests
 	// inject a capture func so the built argv can be asserted with NO real rg
 	// subprocess spawned (mirrors the search package's injectable runRG seam).
@@ -103,12 +111,28 @@ func New(s theme.Styles, paths []string) Model {
 		spinner:       sp,
 		paths:         paths,
 		startSearchFn: search.StartSearch,
+		// Build the theme-derived Chroma style once (mirrors how New builds the
+		// spinner) and thread it into every load Cmd (SC-1). Stub until 03-02.
+		chromaStyle: preview.MiamiChromaStyle(s.Theme()),
 	}
 }
 
 // SelectedResult returns the last match the user selected with Enter on the
 // results pane (SRCH-07). Phase 3 will scroll the preview to it.
 func (m Model) SelectedResult() (search.Match, bool) { return m.selected, m.hasSelected }
+
+// selectAndLoad is the single reusable selection→load seam (D-02): it records the
+// selection, bumps previewEpoch (so a slower prior load is dropped by the
+// Update-side stale guard — Pitfall 6), and returns the load tea.Cmd that reads +
+// classifies the file OFF the Update loop (SC-4). Phase 6 left-click will call
+// this SAME helper rather than duplicating the open path.
+func (m Model) selectAndLoad(sel search.Match) (tea.Model, tea.Cmd) {
+	m.selected = sel
+	m.hasSelected = true
+	m.previewEpoch++
+	cmd := preview.LoadCmd(m.previewEpoch, sel, m.lastInnerW, m.lastInnerH, m.chromaStyle)
+	return m, cmd
+}
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd { return nil }
@@ -178,6 +202,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopSearch()
 		return m, nil
 
+	// --- Preview load messages (epoch-drop guard FIRST, mirrors search) -------
+	case preview.PreviewLoadedMsg:
+		if msg.Epoch != m.previewEpoch {
+			return m, nil // stale load — a newer open already supersedes it (Pitfall 6)
+		}
+		m.preview.Load(msg)
+		return m, nil
+
+	case preview.PreviewErrMsg:
+		if msg.Epoch != m.previewEpoch {
+			return m, nil // stale failed load — drop
+		}
+		m.preview.SetError(msg)
+		return m, nil
+
 	case spinner.TickMsg:
 		if !m.inFlight {
 			return m, nil // stopped — ignore stray ticks
@@ -242,10 +281,15 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.ExpandCollapse):
 			m.results.ToggleCollapse()
 		case key.Matches(msg, m.keys.Submit):
+			// Open the selected result: set selection + emit the load Cmd off the
+			// Update loop (SC-4). Other nav keys above fall through to `return m,nil`
+			// and emit no load (D-01: load only on explicit open, never on cursor
+			// movement). selectAndLoad is the single reusable seam Phase 6 left-click
+			// will call too (D-02).
 			if sel, ok := m.results.SelectedMatch(); ok {
-				m.selected = sel
-				m.hasSelected = true
+				return m.selectAndLoad(sel)
 			}
+			return m, nil
 		case key.Matches(msg, m.keys.Quit):
 			return m, tea.Quit
 		}
@@ -413,6 +457,11 @@ func (m *Model) relayout() {
 	m.results.SetHeight(resultsInnerH)
 	m.preview.SetWidth(lay.RightInnerWidth)
 	m.preview.SetHeight(lay.BodyInnerHeight)
+	// Stash the preview's inner dims so a later open's load Cmd knows the
+	// truncation width + centering height (the load runs off Update, so it cannot
+	// read the layout itself).
+	m.lastInnerW = lay.RightInnerWidth
+	m.lastInnerH = lay.BodyInnerHeight
 
 	m.help.SetWidth(m.width)
 }

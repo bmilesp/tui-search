@@ -37,6 +37,11 @@ type Styles struct {
 	MatchActive     lipgloss.Style // bright match-block background under the opened match (D-04)
 }
 
+// Theme returns the palette these Styles were derived from, so consumers that
+// need a raw Theme (e.g. building a Chroma style from theme colors) can obtain it
+// from the already-injected Styles without re-plumbing the Theme separately.
+func (s Styles) Theme() Theme { return s.theme }
+
 // NewStyles builds the per-pane Styles from a Theme. This is the single place
 // (alongside theme.go) where palette colors are turned into concrete
 // lipgloss.Style values; panes consume the result and never reference raw hex
