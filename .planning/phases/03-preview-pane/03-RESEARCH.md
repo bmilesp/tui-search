@@ -374,20 +374,20 @@ case key.Matches(msg, m.keys.Submit):
 | A4 | Large-file threshold ~256 KB-1 MB / very-long-line cap is "sane" (D-09 discretion) | Pitfall 7 | Threshold is tunable; wrong value only affects when degrade kicks in, never correctness. |
 | A5 | A `color.Color`→`#rrggbb` hex helper is needed to feed Chroma `Add(...)` Pygments strings (Theme stores `color.Color`) | Pattern 2 | Trivial; `lipgloss`/`go-colorful` can render hex. Planner must add the helper. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **D-03 fidelity vs. `StyleRanges` foreground-stripping (HIGH priority).**
    - What we know: stock `StyleRanges`/`SetHighlights` strip the Chroma fg inside the match (VERIFIED).
    - What's unclear: whether the user accepts the matched span rendering in default-fg-on-accent-bg (Option A) or requires the token fg preserved under the block (Option B, custom painter).
-   - Recommendation: Plan for **Option A** as the MVP (less code, still legible, VS Code-like), and surface this to discuss-phase so the user can opt into Option B if "keep token foreground" is non-negotiable.
+   - **RESOLVED: Option B (custom painter).** User confirmed during plan-phase (2026-06-22) that keeping the token foreground under the accent block is non-negotiable per D-03 as written. Implemented in 03-02 Task 3 (custom SGR-injecting per-line painter; stock `SetHighlights`/`StyleRanges`/`StyleRunes` explicitly forbidden for the match span; reuses only the byte→rune→cell math from `search/highlight.go`).
 
 2. **Whether to use the viewport's native `SetHighlights` dual-intensity path at all.**
    - What we know: it gives D-04 (dim-all + bright-active) for free but (a) strips fg per Q1 and (b) takes whole-content byte offsets, not per-result line offsets.
-   - Recommendation: Use a custom per-line painter keyed off `match.LineNumber` + visible-line submatch scanning; it sidesteps both issues and reuses `search/highlight.go`. Re-evaluate if Option A is chosen (then native `SetHighlights` becomes viable and cheaper).
+   - **RESOLVED: No — custom per-line painter.** Consequent to Q1=Option B, the native `SetHighlights` path is not used; the custom painter keyed off `match.LineNumber` + visible-line submatch scanning supplies both dim and bright intensities (03-02 Task 2 theme roles + Task 3 painter).
 
 3. **Re-highlighting all visible occurrences (D-04) requires per-line submatch data, but `search.Match` only carries submatches for the matched line.**
    - What we know: `search.Match` has submatches for one line; D-04 wants every occurrence on every visible line highlighted.
-   - Recommendation: Compute additional occurrences client-side by scanning visible lines for the query term, OR (cleaner) re-derive the search pattern and string-search visible lines for the dim-intensity blocks, reserving the bright block for the opened submatch. Planner decision; client-side scan of only visible lines is cheap and avoids re-running rg.
+   - **RESOLVED: Client-side scan of visible lines.** 03-02 Task 3 scans only the visible viewport lines for the query term to paint dim-intensity blocks, reserving the bright block for the opened submatch — cheap and avoids re-running rg.
 
 ## Environment Availability
 
