@@ -357,12 +357,33 @@ func safeByte(src string, i int) byte {
 	return src[i]
 }
 
+// chromaResets are the SGR reset forms that may appear INSIDE a sliced span.
+// Chroma's terminal16m formatter emits the explicit "\x1b[0m" between every
+// token; ansi.ResetStyle is the shorthand "\x1b[m". Either one clears the accent
+// background that blockOpenSGR opened, so the painter must re-assert the block
+// background after each of these forms (CR-01 / D-03 Option B).
+var chromaResets = []string{"\x1b[0m", ansi.ResetStyle}
+
+// reassertBlockBg re-injects the block-open SGR immediately after every embedded
+// Chroma reset inside span, so the accent background persists continuously across
+// token boundaries (CR-01 / D-03 Option B). The token foreground still rides along
+// verbatim (ansi.Cut preserves it); only the background is re-established after
+// each reset that would otherwise wipe it mid-span.
+func reassertBlockBg(span, open string) string {
+	for _, reset := range chromaResets {
+		span = strings.ReplaceAll(span, reset, reset+open)
+	}
+	return span
+}
+
 // paintLineBlocks splices the match-block backgrounds into one already-rendered
 // content line over the given cell ranges, keeping the underlying token foreground
 // (D-03 / Option B). For each range it slices the line by CELL with ansi.Cut
 // (ANSI-aware, never breaks an escape) and wraps the slice with the block style's
 // opening SGR + the unchanged colored run + a full reset, so the background block
-// sits UNDER the existing fg rather than replacing it. Ranges are applied
+// sits UNDER the existing fg rather than replacing it. Because Chroma emits a
+// per-token reset INSIDE the span, the block bg is re-asserted after each embedded
+// reset (reassertBlockBg) so it does not die mid-span (CR-01). Ranges are applied
 // left-to-right; the bright (Active) block wins where it overlaps a dim one.
 func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
 	// Sort ranges by Start ascending so we can stitch left→right without overlap
@@ -385,7 +406,11 @@ func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
 			out.WriteString(ansi.Cut(line, cursor, r.Start))
 		}
 		span := ansi.Cut(line, r.Start, r.End)
-		out.WriteString(blockOpenSGR(s, r.Active))
+		open := blockOpenSGR(s, r.Active)
+		// Re-assert the block bg after every embedded Chroma reset so the accent
+		// background persists across token boundaries (CR-01 / D-03 Option B).
+		span = reassertBlockBg(span, open)
+		out.WriteString(open)
 		out.WriteString(span)
 		out.WriteString(ansi.ResetStyle)
 		cursor = r.End

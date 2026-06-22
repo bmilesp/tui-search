@@ -128,6 +128,51 @@ func TestPreviewMatchBlock(t *testing.T) {
 	}
 }
 
+// TestPreviewMatchBlockBgContinuity (CR-01 / D-03 Option B): a match that spans
+// MULTIPLE Chroma tokens must keep the accent background under EVERY token, not
+// just the first. Chroma emits a per-token reset ("\x1b[0m") between tokens; the
+// painter must re-assert the block-open SGR after each embedded reset so the
+// background is continuous across the whole span. This fails against the old
+// painter (which let the bg die after the first internal reset) and passes once
+// the bg is re-asserted.
+func TestPreviewMatchBlockBgContinuity(t *testing.T) {
+	p := newTestPreview()
+	// A pre-rendered Chroma-style line: two tokens ("func"/" main") each wrapped in
+	// a truecolour fg SGR and terminated by the per-token reset Chroma emits. The
+	// opened submatch [0,9) ("func main") crosses the token boundary, so the painter
+	// must keep the active bg active over BOTH tokens.
+	const tok1 = "\x1b[38;2;255;0;0m" // red fg ("func")
+	const tok2 = "\x1b[38;2;0;255;0m" // green fg (" main")
+	const rst = "\x1b[0m"             // Chroma's per-token reset
+	chromaLine := tok1 + "func" + rst + tok2 + " main" + rst
+	p.Load(preview.PreviewLoadedMsg{
+		Epoch:      1,
+		Lines:      []string{chromaLine},
+		LineNumber: 1,
+		Submatches: []search.ByteRange{{Start: 0, End: 9}}, // "func main" spans both tokens
+		Lexed:      true,
+	})
+	out := p.View(true)
+
+	s := theme.NewStyles(theme.Miami1984())
+	activeBg := ansiBgOf(s.MatchActive.Render(" "))
+
+	// The active bg must be re-asserted AFTER the embedded reset that sits between
+	// the two tokens inside the span — proving the background survives the token
+	// boundary. The old painter emitted "...func<reset><green> main..." with no bg
+	// re-open after the reset, so this substring would be absent.
+	wantAfterReset := rst + activeBg
+	if !strings.Contains(out, wantAfterReset) {
+		t.Fatalf("active match bg must be re-asserted after each embedded Chroma reset so it spans token boundaries (CR-01/D-03 Option B);\nwant %q after reset\ngot:\n%q", activeBg, out)
+	}
+
+	// The second token's foreground must still be present (foreground half of D-03
+	// Option B is preserved by ansi.Cut).
+	if !strings.Contains(out, tok2) {
+		t.Fatalf("token foreground must survive under the accent bg (D-03 Option B); got:\n%q", out)
+	}
+}
+
 // ansiBgOf extracts the leading SGR prefix of a rendered probe so the assertion
 // keys on the background escape, not the wrapped text (which truncation/painting
 // may alter). It returns the substring up to and including the first 'm'.
