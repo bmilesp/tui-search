@@ -3,11 +3,14 @@ package preview
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/formatters"
+	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/search"
@@ -70,17 +73,17 @@ func loadPreviewCmd(epoch int, m search.Match, innerW, innerH int, style *chroma
 //   - innerW is the viewport's inner cell width (for truncation); innerH is the
 //     inner height (for center-on-match math performed by the pane).
 //   - style is the MiamiChromaStyle derived from the active theme (built once in
-//     the app, threaded in to avoid rebuilding per load — SC-1). Accepted but
-//     unused this plan; the 03-02 Chroma path consumes it.
+//     the app, threaded in to avoid rebuilding per load — SC-1). The Chroma path
+//     below feeds it to the truecolour formatter so syntax colors follow the theme.
 //
 // SECURITY (V5 / T-03-01-01): on the PLAIN path every line is run through
 // stripControls so a crafted UTF-8 file with embedded ESC/CSI sequences cannot
 // emit raw escapes or move the cursor when the pane paints it as display data.
-// The future Chroma path controls its own SGR output and is exempt.
+// The Chroma path controls its own SGR output (we generate every escape) and is
+// exempt (T-03-02-01).
 func ReadAndHighlight(epoch int, m search.Match, innerW, innerH int, style *chroma.Style) tea.Msg {
 	_ = innerW
 	_ = innerH
-	_ = style
 
 	b, err := os.ReadFile(m.Path)
 	if err != nil {
@@ -112,15 +115,69 @@ func ReadAndHighlight(epoch int, m search.Match, innerW, innerH int, style *chro
 		}
 	}
 
-	// --- Plain UTF-8 path (this plan). The Chroma lex path lands in 03-02. -----
+	// --- Normal UTF-8 path: whole-file Chroma lex once → per-line colored lines.
+	// Lexing the WHOLE file (not a slice) keeps multi-line tokens (block comments,
+	// strings) correctly colored; TTY16m resets ANSI per line so the pane can slice
+	// the result freely (Pattern 1 / Pitfall 2). On any lex/format failure we fall
+	// back to the plain (control-stripped) path with Lexed=false.
+	lines, lexed := highlightFile(string(b), filepath.Base(m.Path), style)
+	if !lexed {
+		// Plain fallback: strip control bytes (T-03-01-01) since these bytes did not
+		// pass through Chroma's SGR-controlled output.
+		lines = plainLines(b)
+	}
 	return PreviewLoadedMsg{
 		Epoch:      epoch,
-		Lines:      plainLines(b),
+		Lines:      lines,
 		LineNumber: m.LineNumber,
 		Submatches: m.Submatches,
-		Lexed:      false,
+		Lexed:      lexed,
 		Notice:     "",
 	}
+}
+
+// highlightFile lexes the whole file once with a theme-derived Chroma style and
+// returns one truecolour-ANSI string per source line plus whether a real lexer
+// (not the plaintext fallback) was matched. The line count equals the source line
+// count so the gutter and center-on-match math stay aligned.
+//
+// Lexer selection: by filename first (lexers.Match), then a content sniff
+// (lexers.Analyse); if neither matches we use lexers.Fallback (plaintext) and
+// report lexed=false so the caller takes the control-stripped plain path. Markdown
+// is intentionally lexed as source via lexers.Match — NO Glamour (D-06).
+//
+// TTY16m (terminal16m) emits 24-bit SGR and resets/re-emits state at each newline,
+// so splitting on "\n" yields self-contained colored lines (Pitfall 2). On any
+// tokenise/format error we return the raw split with lexed=false.
+func highlightFile(content, filename string, style *chroma.Style) ([]string, bool) {
+	lexer := lexers.Match(filename)
+	if lexer == nil {
+		lexer = lexers.Analyse(content)
+	}
+	lexed := lexer != nil
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	if style == nil || !lexed {
+		// No theme style or no real lexer → let the caller take the plain path.
+		return nil, false
+	}
+
+	it, err := lexer.Tokenise(nil, content)
+	if err != nil {
+		return nil, false
+	}
+	var buf bytes.Buffer
+	if err := formatters.TTY16m.Format(&buf, style, it); err != nil {
+		return nil, false
+	}
+
+	out := buf.String()
+	// Chroma echoes the source verbatim between SGR codes, so a trailing newline in
+	// the file produces a trailing empty segment; drop it to match the source line
+	// count (Lexed Lines must equal source line count).
+	out = strings.TrimSuffix(out, "\n")
+	return strings.Split(out, "\n"), true
 }
 
 // plainLines splits file bytes into display lines on "\n" and strips control
