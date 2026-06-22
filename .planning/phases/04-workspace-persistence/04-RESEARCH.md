@@ -166,6 +166,7 @@ GO111MODULE=on GOTOOLCHAIN=auto go get github.com/google/renameio/v2@v2.0.2
 
    searchbar typing (query/glob) ─▶ schedule tea.Tick(250ms) debounce ─┐
    toggle flip / folder add|remove ─▶ IMMEDIATE Save ─────────────────┤
+   ctrl+c quit (debounce pending) ─▶ tea.Sequence(saveNow, Quit) ──────┤  (D-10 quit-flush)
                                                                        ▼
                               ┌──── saveCmd (tea.Cmd) ──▶ workspace.Save(ws)
                               │       ▲ ONE atomic write fn
@@ -222,7 +223,9 @@ func (m Model) View() tea.View {
 // Update/handleKey: a modal-capture branch placed BEFORE the focus switch so the
 // panes behind never see the keys (Tab must not cycle panes while the modal owns input).
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-    if msg.String() == "ctrl+c" { return m, tea.Quit }   // ctrl+c always wins
+    if msg.String() == "ctrl+c" {                       // ctrl+c always wins
+        return m, tea.Sequence(m.saveNow(), tea.Quit)   // flush pending debounce first (D-10)
+    }
     if m.modalOpen {
         return m.handleModalKey(msg)                      // Esc closes; everything else → modal
     }
@@ -275,7 +278,7 @@ func (m Model) saveNow() tea.Cmd {                        // used by D-11 immedi
     }
 }
 ```
-**Critical:** `snapshotWorkspace()` must be called in `Update` (reads model state) but the **write** runs inside the returned `tea.Cmd` (off the Update loop) — same discipline as the existing search/preview Cmds. Discrete actions (D-11) call `m.saveNow()` directly (no Tick); typing (D-10) returns `m.scheduleSave()`.
+**Critical:** `snapshotWorkspace()` must be called in `Update` (reads model state) but the **write** runs inside the returned `tea.Cmd` (off the Update loop) — same discipline as the existing search/preview Cmds. Discrete actions (D-11) call `m.saveNow()` directly (no Tick); typing (D-10) returns `m.scheduleSave()`. On quit, wrap as `tea.Sequence(m.saveNow(), tea.Quit)` so the pending debounce flushes before exit (Pitfall 3 / OQ-2).
 
 ### Pattern 3: Path tab-completion with the built-in `textinput` suggestion engine
 **What:** Use `textinput`'s native suggestion support; on every keystroke recompute the candidate list from the typed path's parent directory; Tab accepts/cycles.
@@ -366,8 +369,9 @@ func Load(dir string) (Workspace, bool, error) {            // (ws, corrupt, ioE
 | Centered overlay positioning | manual cursor-position math | `lipgloss.Place(w,h,Center,Center,…)` | Lip Gloss computes the centering against the frame dimensions. |
 | Config-dir resolution | hardcoded `~/.config` | `config.ConfigDir()` (already `adrg/xdg`) | XDG-correct, already wired in Phase 1. |
 | Debounce timer | a goroutine + channel + `time.After` by hand | `tea.Tick` + token guard | Integrates with the MVU loop; the token guard (mirroring `searchEpoch`) drops stale ticks cleanly. |
+| Flush-pending-work-on-quit | a manual blocking write in the key handler | `tea.Sequence(saveNow, tea.Quit)` | Runs the save Cmd to completion before the program tears down — MVU-correct, no event-loop blocking. |
 
-**Key insight:** The entire persistence surface is "glue between four mature libraries." The only genuinely bespoke logic is (1) the corrupt→`.bak`→empty→notify recovery flow (D-09, ~20 lines), (2) the save-trigger debounce/immediate fan-in (D-10/D-11), and (3) the modal capture-FSM integration. Everything else is library calls.
+**Key insight:** The entire persistence surface is "glue between four mature libraries." The only genuinely bespoke logic is (1) the corrupt→`.bak`→empty→notify recovery flow (D-09, ~20 lines), (2) the save-trigger debounce/immediate fan-in + quit-flush (D-10/D-11), and (3) the modal capture-FSM integration. Everything else is library calls.
 
 ## Runtime State Inventory
 
@@ -401,7 +405,7 @@ func Load(dir string) (Workspace, bool, error) {            // (ws, corrupt, ioE
 ### Pitfall 3: Debounced save races with quit (un-submitted text lost)
 **What goes wrong:** User types, then quits within the 250ms window; the `tea.Tick` never fires; the half-typed query is lost — exactly what D-10 promises to preserve.
 **Why it happens:** The debounce delays the write; quit aborts pending Cmds.
-**How to avoid:** On quit (the `q`/`ctrl+c` path that calls `tea.Quit`), issue a **final synchronous-ish `saveNow()`** via a small `tea.Sequence(m.saveNow(), tea.Quit)` so the last state flushes before exit. (Discrete actions are already immediate, so only the typing path needs the quit-flush.)
+**How to avoid:** On quit (the `q`/`ctrl+c` path that calls `tea.Quit`), issue a **final synchronous-ish `saveNow()`** via a small `tea.Sequence(m.saveNow(), tea.Quit)` so the last state flushes before exit. (Discrete actions are already immediate, so only the typing path needs the quit-flush.) **Implemented in Plan 04-02 Task 2** — the ctrl+c branch returns `tea.Sequence(m.saveNow(), tea.Quit)` and `TestQuitFlushesPendingSave` asserts no data loss on immediate quit.
 **Warning signs:** Quit immediately after typing → restart shows stale/older query.
 
 ### Pitfall 4: Modal keys leak to the panes behind it
@@ -491,19 +495,19 @@ func ReValidate(folders []string) []FolderState {
 | A4 | `version` mismatch handling (lenient-decode-lower / corrupt-higher) is the right forward-compat rule. | Pitfall 5 / Open Q1 | If Phase 7 chooses a different migration strategy, this phase's strict-vs-version gate may need adjustment — surfaced as Open Q1. |
 | A5 | ~250ms is a good debounce idle window (D-10 left it to discretion). | Pattern 2 | Too short = fsync churn; too long = more data-loss-on-crash window. 250ms is a safe middle; tune if needed. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Schema version handshake for forward-compat (Phase 7).**
+1. **Schema version handshake for forward-compat (Phase 7).** — **RESOLVED (planner disposition):** non-destructive for higher-than-known versions. Strict decode `.bak`s only genuine parse failures (D-09); a *higher* `Version` field is treated as "written by a newer build" and is NOT clobbered. Plan 04-01 (workspace store) implements lenient-decode-on-lower / preserve-on-higher per Pitfall 5; the destructive `.bak` path is reserved for true `StrictMissingError` parse failures.
    - What we know: a `Version` field + strict decode lets us detect drift; `StrictMissingError` fires on unknown fields.
    - What's unclear: whether a *higher-than-known* version should be treated as corrupt (`.bak` + empty, destructive) or shown as "written by a newer version, refusing to load" (non-destructive).
    - Recommendation: **non-destructive** for higher versions (don't `.bak` a newer-but-valid file); `.bak` only for genuine parse failures. Plan should pick one explicitly.
 
-2. **Quit-flush of the debounced save (D-10 vs the quit path).**
+2. **Quit-flush of the debounced save (D-10 vs the quit path).** — **RESOLVED:** YES, flush on quit. Plan 04-02 Task 2 replaces the ctrl+c branch's `return m, tea.Quit` with `return m, tea.Sequence(m.saveNow(), tea.Quit)`, so a pending debounced (half-typed) query is written synchronously before the program exits. `TestQuitFlushesPendingSave` asserts the saveFn spy is invoked exactly once before quit — D-10's "survives quit" promise is now enforced, not just recommended (see Pitfall 3, threat T-04-11).
    - What we know: discrete actions save immediately; typing is debounced.
    - What's unclear: whether the existing quit keybindings should flush a pending debounced save before `tea.Quit`.
    - Recommendation: yes — wrap quit as `tea.Sequence(m.saveNow(), tea.Quit)` when a debounce is pending (Pitfall 3). Cheap insurance for D-10's "survives quit" promise.
 
-3. **Status-line surface for the corrupt-file notice (D-09) and save errors.**
+3. **Status-line surface for the corrupt-file notice (D-09) and save errors.** — **RESOLVED:** a transient `statusMsg` string field on the root Model, rendered above the help bar in the AccentCyan warning style when non-empty. Plan 04-02 Task 2 adds this field and routes `saveOKMsg`/`saveErrMsg` (and Plan 03's corrupt-file notice) through it — no separate status-line component, the help-bar row is reused.
    - What we know: D-09 wants a user notification; there is no status-line component yet (the help bar is the only bottom row).
    - What's unclear: whether to reuse the help-bar row, add a transient status line, or show the notice inside the (auto-opened?) modal.
    - Recommendation: a small transient status message rendered above/over the help bar; planner decides placement. This also serves save-error feedback.
@@ -541,6 +545,7 @@ func ReValidate(folders []string) []FolderState {
 | PERS-03 / D-09 | Corrupt fixture → `.bak` created, original gone, `Default()` returned, corrupt flag true | unit (fixture) | `go test ./internal/workspace -run TestCorruptRecovery` | ❌ Wave 0 |
 | PERS-01 / D-11 | Folder add/remove triggers an immediate `Save` (one atomic write) | unit (seam: inject Save spy) | `go test ./internal/app -run TestImmediateSaveOnFolderChange` | ❌ Wave 0 |
 | PERS-01 / D-10 | Typing arms a debounce; only the latest token writes (stale tokens dropped) | unit (token guard) | `go test ./internal/app -run TestDebouncedSave` | ❌ Wave 0 |
+| PERS-01 / D-10 | Quit (ctrl+c) within the debounce window flushes the pending save before exit (no data loss) | unit (seam: Save spy + tea.Sequence) | `go test ./internal/app -run TestQuitFlushesPendingSave` | ❌ Wave 0 |
 | WS-01 / D-03 | Add: non-existent / non-dir path → inline error, NOT added | unit | `go test ./internal/panes -run TestAddFolderValidation` | ❌ Wave 0 |
 | WS-01/02/03 | Modal opens (key), lists folders, add appends, remove drops | teatest/v2 | `go test ./internal/app -run TestFoldersModal` | ❌ Wave 0 |
 | WS-03 / D-08 | Re-validate flags a missing folder, does NOT prune it | unit | `go test ./internal/workspace -run TestReValidateMissing` | ❌ Wave 0 |
@@ -558,7 +563,7 @@ func ReValidate(folders []string) []FolderState {
 - [ ] `internal/workspace/store_test.go` + `testdata/{good,corrupt,unknown-field}.toml` — corrupt recovery + `.bak` (PERS-03/D-09)
 - [ ] `internal/workspace/revalidate_test.go` — missing-flag-not-prune (WS-03/D-08)
 - [ ] `internal/panes/foldersmodal_test.go` — add-validation, suggestion source (WS-01/D-02/D-03)
-- [ ] `internal/app/app_test.go` additions — immediate vs debounced save, empty-folders no-rg, restore auto-run, restore search state (PERS-01/D-04/D-06/D-07/D-10/D-11); reuse the existing `startSearchFn` injection seam (`app.go:82`) so no real rg spawns.
+- [ ] `internal/app/app_test.go` additions — immediate vs debounced save, quit-flush, empty-folders no-rg, restore auto-run, restore search state (PERS-01/D-04/D-06/D-07/D-10/D-11); reuse the existing `startSearchFn` injection seam (`app.go:82`) so no real rg spawns.
 - [ ] No framework install needed — `testing` + `teatest/v2` + `golden` already present.
 - [ ] The `app.New` signature change (adding workspace/dir/corrupt params) will require updating the existing `newTestModel` helper (`app_test.go:22-26`) — flag as a touch-point so current tests keep compiling.
 
@@ -567,7 +572,7 @@ func ReValidate(folders []string) []FolderState {
 ## Sources
 
 ### Primary (HIGH confidence)
-- `go doc` (live, against installed/resolved modules, 2026-06-22): `charm.land/lipgloss/v2` (`Place`, `Canvas`, `Layer`), `charm.land/bubbles/v2/textinput` (`Model` suggestion methods, `KeyMap`), `charm.land/bubbletea/v2` (`Tick`), `github.com/pelletier/go-toml/v2` (`Decoder`, `DisallowUnknownFields`, `StrictMissingError`), `github.com/google/renameio/v2` (`WriteFile`).
+- `go doc` (live, against installed/resolved modules, 2026-06-22): `charm.land/lipgloss/v2` (`Place`, `Canvas`, `Layer`), `charm.land/bubbles/v2/textinput` (`Model` suggestion methods, `KeyMap`), `charm.land/bubbletea/v2` (`Tick`, `Sequence`), `github.com/pelletier/go-toml/v2` (`Decoder`, `DisallowUnknownFields`, `StrictMissingError`), `github.com/google/renameio/v2` (`WriteFile`).
 - Go module proxy (proxy.golang.org, 2026-06-22): `go-toml/v2` versions (v2.0.0 2022-04-28 … v2.4.0 2026-06-16), `renameio/v2` v2.0.2 (2026-01-10), `doublestar/v4` v4.10.0.
 - Repo source (verified signatures): `internal/config/paths.go`, `main.go:33-42`, `internal/app/app.go` (paths seam :68/:98-99, `New` :89, argv reads :407-415, `startSearchFn` seam :82), `internal/panes/searchbar.go` (Query/Includes/Excludes + Set*/Toggle* + sub-focus FSM), `internal/search/args.go` (`SearchOpts.Paths`, `BuildArgs`), `internal/theme/theme.go`, `internal/app/app_test.go` (teatest/v2 pattern), `go.mod`, `.planning/config.json`.
 
@@ -581,7 +586,7 @@ func ReValidate(folders []string) []FolderState {
 
 - **Persistence stack is LOCKED:** `pelletier/go-toml/v2` (strict decode → clear errors/fallback), `google/renameio/v2` (atomic writes), `adrg/xdg` (config dir). Do not substitute.
 - **What NOT to Use:** `BurntSushi/toml`, `ioutil.WriteFile`/direct overwrite, in-Go glob matching, hardcoded `~/.config`, Bubble Tea/Lip Gloss/Bubbles v1, mixing v1+v2.
-- **Never destroy data silently** (project constraint) — generalizes to D-09 corrupt-file `.bak` preservation and to atomic save (D-11).
+- **Never destroy data silently** (project constraint) — generalizes to D-09 corrupt-file `.bak` preservation, atomic save (D-11), and the D-10 quit-flush (half-typed query survives quit).
 - **No raw colors in panes** (Phase 1 SC-5) — the folders modal + missing-folder flag must style via injected `theme.Styles` only.
 - **`tea.Cmd` I/O discipline** (Phases 2-3) — all workspace reads/writes and the debounce run in `tea.Cmd`s, never in `Update`.
 - **Go invocation** (MEMORY.md) — prefix every `go` command with `GO111MODULE=on GOTOOLCHAIN=auto` or imports error against the 1.22.2 local toolchain / 1.25.0 go.mod target.
