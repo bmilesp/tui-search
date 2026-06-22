@@ -125,13 +125,21 @@ Plans:
   3. Saved state includes folders, include/exclude globs, active theme, and recent search/replace history.
   4. On relaunch the app restores the last-used workspace state, and a corrupt config file falls back to defaults instead of crashing.
 
-**Plans**: TBD
+**Plans**: 3 plans
 **UI hint**: yes
 
 Plans:
+**Wave 1**
 
-- [ ] 04-01: workspace/config services — TOML schema, debounced atomic writes to XDG dir, schema validation + fallback
-- [ ] 04-02: Folder management UI (add/remove/list) + query/replace history ring buffer + restore-on-launch wiring
+- [ ] 04-01-PLAN.md — workspace persistence package: TOML schema + atomic Save + strict Load with .bak corrupt recovery + folder re-validation (Wave 0 RED tests)
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 04-02-PLAN.md — folders modal overlay (add/remove/list, tab-completion, validation, missing flags) + debounced/immediate save triggers + empty-folders short-circuit (no implicit CWD)
+
+**Wave 3** *(blocked on Wave 2)*
+
+- [ ] 04-03-PLAN.md — restore-on-launch wiring: main.go workspace.Load → app.New(ws,dir,corrupt) seeding paths + searchbar restore + auto-run gate + corrupt notice
 
 ### Phase 5: Replace Engine
 
