@@ -47,8 +47,8 @@ func Save(dir string, ws Workspace) error {
 
 // Load reads the workspace file under dir and returns (ws, corrupt, ioErr).
 //
-//   - Missing file (fs.ErrNotExist): fresh start — (Default(), false, nil). A
-//     missing file is NOT corrupt; it is the first-launch case.
+//   - Absent file (fs.ErrNotExist): fresh start — (Default(), false, nil). An
+//     absent file is NOT corrupt; it is the first-launch case.
 //   - Any other open error: (Default(), false, err) — surfaced to the caller.
 //   - Decode error (strict, via DisallowUnknownFields): the file is corrupt or
 //     hand-edited garbage. backupCorrupt renames it to a non-clobbering .bak and
