@@ -135,7 +135,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1)*
 
-- [ ] 04-02-PLAN.md — folders modal overlay (add/remove/list, tab-completion, validation, missing flags) + debounced/immediate save triggers + empty-folders short-circuit (no implicit CWD)
+- [x] 04-02-PLAN.md — folders modal overlay (add/remove/list, tab-completion, validation, missing flags) + debounced/immediate save triggers + empty-folders short-circuit (no implicit CWD)
 
 **Wave 3** *(blocked on Wave 2)*
 
@@ -217,7 +217,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
 | 3. Preview Pane | 3/3 | Complete   | 2026-06-22 |
-| 4. Workspace Persistence | 1/3 | In Progress|  |
+| 4. Workspace Persistence | 2/3 | In Progress|  |
 | 5. Replace Engine | 0/4 | Not started | - |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |
 | 7. Theming Extensions + Named Workspaces | 0/3 | Not started | - |

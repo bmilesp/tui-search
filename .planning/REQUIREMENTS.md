@@ -9,9 +9,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Workspace
 
-- [ ] **WS-01**: User can add a folder to the active workspace
-- [ ] **WS-02**: User can remove a folder from the active workspace
-- [ ] **WS-03**: User can view the list of folders in the current workspace
+- [x] **WS-01**: User can add a folder to the active workspace
+- [x] **WS-02**: User can remove a folder from the active workspace
+- [x] **WS-03**: User can view the list of folders in the current workspace
 - [ ] **WS-04**: User can create and name multiple workspaces
 - [ ] **WS-05**: User can switch between saved workspaces
 
@@ -108,9 +108,9 @@ Which phases cover which requirements. Populated during roadmap creation.
 | UI-01 | Phase 2 | Pending |
 | PRV-01 | Phase 3 | Complete |
 | PRV-02 | Phase 3 | Complete |
-| WS-01 | Phase 4 | Pending |
-| WS-02 | Phase 4 | Pending |
-| WS-03 | Phase 4 | Pending |
+| WS-01 | Phase 4 | Complete |
+| WS-02 | Phase 4 | Complete |
+| WS-03 | Phase 4 | Complete |
 | PERS-01 | Phase 4 | Complete |
 | PERS-02 | Phase 4 | Complete |
 | PERS-03 | Phase 4 | Complete |
