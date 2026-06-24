@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 04 UI-SPEC approved
-last_updated: "2026-06-22T20:38:32.629Z"
-last_activity: 2026-06-22 -- Phase 04 planning complete
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-06-24T12:22:22.982Z"
+last_activity: 2026-06-24
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 13
-  completed_plans: 10
+  completed_plans: 11
   percent: 43
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-06-19)
 
 **Core value:** Fast, accurate text/code search across multiple folders with safe multi-file find & replace — entirely in the terminal.
-**Current focus:** Phase 4 — workspace persistence
+**Current focus:** Phase 04 — workspace-persistence
 
 ## Current Position
 
-Phase: 4
-Plan: Not started
+Phase: 04 (workspace-persistence) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-06-22 -- Phase 04 planning complete
+Last activity: 2026-06-24
 
-Progress: [██████████] 100%
+Progress: [█████████░] 85%
 
 ## Performance Metrics
 
@@ -60,6 +60,7 @@ Progress: [██████████] 100%
 | Phase 03 P00 | 9min | 3 tasks | 10 files |
 | Phase 03 P01 | 14min | 3 tasks | 4 files |
 | Phase 03 P02 | 8min | 3 tasks | 5 files |
+| Phase 04 P01 | 3m | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -81,6 +82,7 @@ Recent decisions affecting current work:
 - [Phase ?]: [03-01]: selectAndLoad single reusable open seam (D-02, Phase 6 click reuse) + previewEpoch stale-drop guard (Pitfall 6); explicit-open-only (D-01).
 - [Phase ?]: [03-02]: Theme-following Chroma highlight — MiamiChromaStyle derives every token color from theme accents via colorToHex (high-byte RGBA, matches SC-1 test); whole-file lex once with TTY16m, .md as source (D-06).
 - [Phase ?]: [03-02]: Match-block painter is Option B (D-03) — ansi.Cut splices accent bg around the unchanged Chroma run keeping token fg; stock SetHighlights/StyleRanges/StyleRunes avoided. Anchors #3a3a5c/#2d6a8a in theme.go only (SC-5).
+- [Phase 04]: [04-01]: workspace persistence foundation — single atomic Save (renameio), strict Load with corrupt->non-clobbering .bak + Default()/corrupt=true (D-09), empty-Folders default (D-04), single-entry LastSearch mapping 1:1 to SearchOpts (D-05/D-06), ReValidate flags missing folders never prunes (D-08); file at <dir>/workspaces/default.toml for Phase 7 forward-compat.
 
 ### Pending Todos
 
@@ -107,6 +109,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-22T18:54:03.175Z
-Stopped at: Phase 04 UI-SPEC approved
-Resume file: .planning/phases/04-workspace-persistence/04-UI-SPEC.md
+Last session: 2026-06-24T12:22:17.645Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: None

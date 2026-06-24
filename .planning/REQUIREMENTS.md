@@ -52,9 +52,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Persistence
 
-- [ ] **PERS-01**: Workspace state auto-saves without an explicit save action
-- [ ] **PERS-02**: Saved state includes folders, include/exclude globs, active theme, and recent search/replace history
-- [ ] **PERS-03**: On launch the app restores the last-used workspace state
+- [x] **PERS-01**: Workspace state auto-saves without an explicit save action
+- [x] **PERS-02**: Saved state includes folders, include/exclude globs, active theme, and recent search/replace history
+- [x] **PERS-03**: On launch the app restores the last-used workspace state
 
 ### Interaction
 
@@ -111,9 +111,9 @@ Which phases cover which requirements. Populated during roadmap creation.
 | WS-01 | Phase 4 | Pending |
 | WS-02 | Phase 4 | Pending |
 | WS-03 | Phase 4 | Pending |
-| PERS-01 | Phase 4 | Pending |
-| PERS-02 | Phase 4 | Pending |
-| PERS-03 | Phase 4 | Pending |
+| PERS-01 | Phase 4 | Complete |
+| PERS-02 | Phase 4 | Complete |
+| PERS-03 | Phase 4 | Complete |
 | RPL-01 | Phase 5 | Pending |
 | RPL-02 | Phase 5 | Pending |
 | RPL-03 | Phase 5 | Pending |
