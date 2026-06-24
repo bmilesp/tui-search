@@ -23,7 +23,23 @@ findings:
   warning: 6
   info: 4
   total: 12
-status: issues_found
+status: resolved
+resolved: 2026-06-24T00:00:00Z
+resolution:
+  fixed:
+    - CR-01  # modal nav/remove keys no longer shadow path chars (j/k/x literal)
+    - CR-02  # duplicate-folder guard (compared on absolutized path)
+    - WR-01  # plain q quit flushes the pending debounced save
+    - WR-02  # quit-flush save failure reported to stderr, not a swallowed msg
+    - WR-03  # m.paths seeded from modal FolderPaths (single source of truth)
+    - WR-04  # AddCurrent absolutizes-then-stats (validated == persisted)
+    - WR-05  # documented focus-context invariant for MoveDown/Up bindings
+    - WR-06  # corrupt-file recovery falls back to overwrite when .bak rename fails
+  deferred:
+    - IN-01  # informational — config-file durability acceptable as-is
+    - IN-02  # informational — redundant clampCursor check (cosmetic)
+    - IN-03  # informational — EndFile documented no-op
+    - IN-04  # informational — shared accent style for errors vs notices
 ---
 
 # Phase 4: Code Review Report
@@ -31,7 +47,7 @@ status: issues_found
 **Reviewed:** 2026-06-24
 **Depth:** standard
 **Files Reviewed:** 14
-**Status:** issues_found
+**Status:** resolved (8 Critical/Warning findings fixed; 4 Info findings intentionally deferred)
 
 ## Summary
 
