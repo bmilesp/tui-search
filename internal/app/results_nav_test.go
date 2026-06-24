@@ -10,6 +10,7 @@ import (
 
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
 )
 
 // Wave 2 GREEN tests for results navigation (plan 02-02 Task 2): when the
@@ -19,7 +20,7 @@ import (
 // q is inserted literally while the query field is focused (P2-D19), not quit.
 // This one uses teatest because it asserts the program does NOT terminate on `q`.
 func TestQLiteralWhileTyping(t *testing.T) {
-	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{"."}}, t.TempDir(), false)
 	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(120, 40))
 	tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
 

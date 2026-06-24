@@ -8,6 +8,7 @@ import (
 
 	"tui-search/internal/panes"
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
 )
 
 // Wave 3 RED tests for wiring toggles + globs + sub-focus into the app and
@@ -27,7 +28,7 @@ type toggleDriver struct {
 func newToggleDriver(t *testing.T) *toggleDriver {
 	t.Helper()
 	d := &toggleDriver{}
-	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{"."}}, t.TempDir(), false)
 	// Inject an args-capturing seam: record the argv, return a nil cmd so no rg
 	// subprocess and no async stream are launched.
 	m.startSearchFn = func(_ context.Context, _ int, args []string) tea.Cmd {

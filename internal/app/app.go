@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/help"
@@ -16,7 +17,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 
-	"tui-search/internal/config"
 	"tui-search/internal/panes"
 	"tui-search/internal/preview"
 	"tui-search/internal/search"
@@ -85,7 +85,7 @@ type Model struct {
 	streamCh    chan tea.Msg       // current run's bounded message channel
 	spinner     spinner.Model      // cyan streaming indicator (P2-D08)
 	inFlight    bool               // a search is currently streaming
-	paths       []string           // search roots seam (default ["."], Phase 4 fills)
+	paths       []string           // search roots, seeded from ws.Folders (no CWD default, D-04)
 
 	selected    search.Match // last Enter-selected match (SRCH-07)
 	hasSelected bool
@@ -117,10 +117,15 @@ type Model struct {
 }
 
 // New constructs the root Model with the injected Styles (single source of
-// color) and the Paths seam (default CWD; Phase 4 supplies workspace folders).
-// It builds the three pane shells, the keymap, a plain-styled help component,
-// and the cyan spinner.
-func New(s theme.Styles, paths []string) Model {
+// color), the loaded Workspace, its config dir (the Save target seam), and the
+// corrupt flag. It seeds the search paths directly from ws.Folders — NO implicit
+// CWD default (D-04): an empty workspace means no search scope, never the CWD.
+// It restores the searchbar's last-search state (query/globs/toggles — D-06),
+// seeds the folders modal with the re-validated folders so the first open already
+// reflects missing flags (D-08), and surfaces the corrupt-config notice on the
+// status line (D-09). It builds the three pane shells, the keymap, a plain-styled
+// help component, and the cyan spinner.
+func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model {
 	h := help.New()
 	// Strip the help component's own styling so the rendered text is plain; the
 	// signature gradient is applied per-rune at render via GradientHelpBar (D-10).
@@ -129,31 +134,59 @@ func New(s theme.Styles, paths []string) Model {
 
 	sp := spinner.New(spinner.WithSpinner(spinner.Dot), spinner.WithStyle(s.Spinner))
 
-	if len(paths) == 0 {
-		paths = []string{"."}
+	// Restore the searchbar's last-search state (D-06). The searchbar defaults to
+	// all-false toggles, so a false value needs no call; a true value flips the
+	// corresponding toggle once. Includes/Excludes restore as a space-joined string.
+	sb := panes.NewSearchBar(s)
+	sb.SetQuery(ws.LastSearch.Query)
+	sb.SetInclude(strings.Join(ws.LastSearch.Includes, " "))
+	sb.SetExclude(strings.Join(ws.LastSearch.Excludes, " "))
+	if ws.LastSearch.Case {
+		sb.ToggleCase()
+	}
+	if ws.LastSearch.Word {
+		sb.ToggleWord()
+	}
+	if ws.LastSearch.Regex {
+		sb.ToggleRegex()
+	}
+
+	// Seed the folders modal with the re-validated restored folders so the first
+	// modal-open already reflects missing flags (D-08).
+	fm := panes.NewFoldersModal(s)
+	fm.SetFolders(workspace.ReValidate(ws.Folders))
+
+	// Surface the corrupt-config notice on the status line (D-09); rendered in the
+	// AccentCyan warning style above the help bar by the View code (OQ-3).
+	var status string
+	if corrupt {
+		status = "workspace file was unreadable — backed up to default.toml.bak and reset to defaults"
 	}
 
 	return Model{
-		leftPct:       defaultLeftPct,
-		focus:         FocusSearchBar,
-		styles:        s,
-		keys:          newKeyMap(),
-		help:          h,
-		searchbar:     panes.NewSearchBar(s),
-		results:       panes.NewResults(s),
-		preview:       panes.NewPreview(s),
-		spinner:       sp,
-		paths:         paths,
+		leftPct:   defaultLeftPct,
+		focus:     FocusSearchBar,
+		styles:    s,
+		keys:      newKeyMap(),
+		help:      h,
+		searchbar: sb,
+		results:   panes.NewResults(s),
+		preview:   panes.NewPreview(s),
+		spinner:   sp,
+		// Seed paths directly from the workspace folders — no CWD fallback (D-04).
+		paths:         ws.Folders,
 		startSearchFn: search.StartSearch,
 		// Build the theme-derived Chroma style once (mirrors how New builds the
-		// spinner) and thread it into every load Cmd (SC-1). Stub until 03-02.
+		// spinner) and thread it into every load Cmd (SC-1).
 		chromaStyle: preview.MiamiChromaStyle(s.Theme()),
 
 		// Phase 4: the folders modal + the single atomic save writer (PERS-01).
-		// configDir is the path-only XDG seam (Plan 03 may override it); saveFn
-		// defaults to workspace.Save and is overridden by a spy in tests.
-		foldersModal: panes.NewFoldersModal(s),
-		configDir:    config.ConfigDir(),
+		// configDir is the caller-supplied XDG seam; saveFn defaults to
+		// workspace.Save and is overridden by a spy in tests.
+		foldersModal: fm,
+		configDir:    dir,
+		corrupt:      corrupt,
+		statusMsg:    status,
 		saveFn:       workspace.Save,
 	}
 }
@@ -175,8 +208,17 @@ func (m Model) selectAndLoad(sel search.Match) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// Init implements tea.Model.
-func (m Model) Init() tea.Cmd { return nil }
+// Init implements tea.Model. It auto-runs the restored search on launch ONLY
+// when folders AND a non-empty query both exist (D-07): the user explicitly
+// added those folders and ran that query in a prior session, so restoring their
+// own state is the intended behavior. With empty folders or an empty query it
+// returns nil — no implicit-CWD search, no stale query against unexpected roots.
+func (m Model) Init() tea.Cmd {
+	if len(m.paths) > 0 && m.searchbar.Query() != "" {
+		return m.launchSearch()
+	}
+	return nil
+}
 
 // Update implements tea.Model. It handles window resize, focus cycling, the
 // adjustable-split keys, quit, and the Phase-2 search slice: search-stream

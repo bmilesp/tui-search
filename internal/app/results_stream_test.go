@@ -8,6 +8,7 @@ import (
 
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
 )
 
 // Wave 2 GREEN tests for the Enter→stream→render slice (plan 02-02 Task 2). They
@@ -24,7 +25,7 @@ type driver struct{ m Model }
 
 func newDriver(t *testing.T) *driver {
 	t.Helper()
-	d := &driver{m: New(theme.NewStyles(theme.Miami1984()), []string{"."})}
+	d := &driver{m: New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{"."}}, t.TempDir(), false)}
 	d.step(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return d
 }
