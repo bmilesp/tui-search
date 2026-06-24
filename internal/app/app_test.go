@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -381,6 +382,27 @@ func TestQQuitLiteralWhileTyping(t *testing.T) {
 	_ = cmd
 	if mm.searchbar.Query() != "q" {
 		t.Fatalf("`q` in the search bar = query %q, want it typed as literal text \"q\" (P2-D19/WR-01)", mm.searchbar.Query())
+	}
+}
+
+// TestQuitFlushReportsErrorNotViaMessage (WR-02): on the quit path a failed
+// write must NOT be reported via a saveErrMsg (tea.Quit tears the program down
+// before any Update can render it). quitFlush returns a nil message regardless
+// of outcome (reporting failure to stderr instead), so the flush is never
+// silently swallowed and the sequence still proceeds to tea.Quit.
+func TestQuitFlushReportsErrorNotViaMessage(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+	save.err = errors.New("disk full") // force the flush write to fail
+
+	mdl, _ := m.handleSearchBarKey(keyRune('y'))
+	mm := mdl.(Model)
+
+	msg := mm.quitFlush()()
+	if msg != nil {
+		t.Fatalf("quitFlush emitted msg %#v on error, want nil (no un-renderable saveErrMsg, WR-02)", msg)
+	}
+	if save.count() != 1 {
+		t.Fatalf("quitFlush attempted %d writes, want exactly 1 (WR-02)", save.count())
 	}
 }
 
