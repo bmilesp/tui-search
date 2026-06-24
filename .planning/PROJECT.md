@@ -16,10 +16,11 @@ Fast, accurate text/code search across multiple folders with safe multi-file fin
 - [x] User can filter results with space-delimited include globs and exclude globs (filenames and folder names), VS Code style — _Validated in Phase 2: search-core (include/exclude glob fields wired into `BuildArgs`)_
 - [x] Search is powered by ripgrep (shell-out) for speed and native glob/.gitignore handling — _Validated in Phase 2: search-core (`internal/search` argv builder + NDJSON stream, injection-safe `[]string` argv)_
 - [x] User can view a syntax-highlighted preview of files/matches — _Validated in Phase 3: preview-pane (PRV-01/PRV-02 — theme-derived Chroma highlight in a `tea.Cmd`, center-on-match with gutter, custom SGR match painter keeping token color under an accent block per D-03)_
+- [x] User can add and remove folders to/from the active workspace — _Validated in Phase 4: workspace-persistence (WS-01/02/03 — folders-management modal with add-validation, dir tab-completion, missing-folder flags via flag-not-prune re-validation; literal path chars no longer shadowed by nav/remove bindings per code-review CR-01)_
+- [x] Workspace state auto-saves (folders, include/exclude globs, active theme, last search & query history) — _Validated in Phase 4: workspace-persistence (PERS-01/02/03 — forward-compatible TOML at `workspaces/default.toml`, atomic save via renameio with strict load + non-clobbering `.bak` corrupt recovery, debounced + immediate save triggers with quit-flush, restore-on-launch seeding paths/query/globs/toggles before the TUI starts)_
 
 ### Active
 
-- [ ] User can add and remove folders to/from the active workspace
 - [ ] User can find & replace within a single file
 - [ ] User can find & replace across multiple files
 - [ ] Replace shows a diff preview, requires confirmation, and supports undo of the last replace batch
@@ -28,7 +29,6 @@ Fast, accurate text/code search across multiple folders with safe multi-file fin
 - [ ] User can switch themes at runtime
 - [ ] User can add custom themes via theme files (TOML/JSON) in the config directory
 - [ ] User can create, name, and switch between multiple saved workspaces
-- [ ] Workspace state auto-saves (folders, include/exclude globs, active theme, last search & query history)
 - [ ] UI is driven by keyboard with mouse support (click to focus, scroll, context actions)
 
 ### Out of Scope
@@ -85,4 +85,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-22 after Phase 3 (preview-pane) completion*
+*Last updated: 2026-06-24 after Phase 4 (workspace-persistence) completion*
