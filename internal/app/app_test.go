@@ -208,6 +208,28 @@ func TestEmptyWorkspaceNoCWD(t *testing.T) {
 	}
 }
 
+// TestPathsSeededFromModalAtLaunch (WR-03): New must seed m.paths from the
+// modal's FolderPaths() — the single source of truth — so search scope and
+// persisted scope share one origin at launch instead of being two independent
+// copies of ws.Folders.
+func TestPathsSeededFromModalAtLaunch(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace.Default()
+	ws.Folders = []string{dir}
+
+	m, _, _ := newRestoreModel(t, ws, false)
+
+	fp := m.foldersModal.FolderPaths()
+	if len(m.paths) != len(fp) {
+		t.Fatalf("m.paths len = %d, want it seeded from modal FolderPaths len %d (WR-03)", len(m.paths), len(fp))
+	}
+	for i := range fp {
+		if m.paths[i] != fp[i] {
+			t.Fatalf("m.paths[%d] = %q, want modal FolderPaths %q (WR-03 single source)", i, m.paths[i], fp[i])
+		}
+	}
+}
+
 // TestImmediateSaveOnFolderChange: adding a valid folder and removing a folder
 // each call the saveFn exactly once (immediate, no debounce) and re-seed
 // m.paths to the modal's FolderPaths (D-11).

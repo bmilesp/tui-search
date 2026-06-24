@@ -175,8 +175,14 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		results:   panes.NewResults(s),
 		preview:   panes.NewPreview(s),
 		spinner:   sp,
-		// Seed paths directly from the workspace folders — no CWD fallback (D-04).
-		paths:         ws.Folders,
+		// Seed search paths from the modal's FolderPaths() — the SINGLE source of
+		// truth for folder scope (WR-03). snapshotWorkspace and the modal-driven
+		// reseed both read FolderPaths(), so seeding m.paths from the same origin
+		// keeps search scope and persisted scope from diverging at launch. The modal
+		// was seeded above from the re-validated restored folders; FolderPaths()
+		// drops the runtime missing flag, yielding the same path slice with no CWD
+		// fallback (D-04).
+		paths:         fm.FolderPaths(),
 		startSearchFn: search.StartSearch,
 		// Build the theme-derived Chroma style once (mirrors how New builds the
 		// spinner) and thread it into every load Cmd (SC-1).
