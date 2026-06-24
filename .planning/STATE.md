@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
+status: verifying
 stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-06-24T12:32:57.506Z"
+last_updated: "2026-06-24T12:39:35.459Z"
 last_activity: 2026-06-24
 progress:
   total_phases: 7
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 13
-  completed_plans: 12
-  percent: 43
+  completed_plans: 13
+  percent: 57
 ---
 
 # Project State
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 
 Phase: 04 (workspace-persistence) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-06-24
 
-Progress: [█████████░] 92%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -62,6 +62,7 @@ Progress: [█████████░] 92%
 | Phase 03 P02 | 8min | 3 tasks | 5 files |
 | Phase 04 P01 | 3m | 3 tasks | 11 files |
 | Phase 04 P02 | 7m | 2 tasks | 7 files |
+| Phase 04 P03 | 6m | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,7 @@ Recent decisions affecting current work:
 - [Phase ?]: [03-02]: Match-block painter is Option B (D-03) — ansi.Cut splices accent bg around the unchanged Chroma run keeping token fg; stock SetHighlights/StyleRanges/StyleRunes avoided. Anchors #3a3a5c/#2d6a8a in theme.go only (SC-5).
 - [Phase 04]: [04-01]: workspace persistence foundation — single atomic Save (renameio), strict Load with corrupt->non-clobbering .bak + Default()/corrupt=true (D-09), empty-Folders default (D-04), single-entry LastSearch mapping 1:1 to SearchOpts (D-05/D-06), ReValidate flags missing folders never prunes (D-08); file at <dir>/workspaces/default.toml for Phase 7 forward-compat.
 - [Phase ?]: [04-02]: First modal overlay (lipgloss.Place) + capture FSM (handleModalKey before pane-cycle); one atomic saveFn reached by 250ms tea.Tick debounce for typing (D-10) + immediate calls for folder add/remove & toggles (D-11); ctrl+c flushes via tea.Sequence(saveNow,Quit); empty folders short-circuit before rg (D-04); full-path textinput suggestions (Pitfall 2).
+- [Phase ?]: [04-03]: Restore-on-launch closes the workspace round-trip — main.go Load before tea.NewProgram, app.New(s,ws,dir,corrupt) seeds paths from ws.Folders (CWD default removed both sites, D-04), restores searchbar (D-06), seeds modal via ReValidate (D-08), surfaces corrupt notice (D-09); Init auto-runs iff folders+query (D-07). PERS-02/03 complete.
 
 ### Pending Todos
 
@@ -111,6 +113,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-24T12:32:35.361Z
+Last session: 2026-06-24T12:39:30.141Z
 Stopped at: Completed 04-01-PLAN.md
 Resume file: None

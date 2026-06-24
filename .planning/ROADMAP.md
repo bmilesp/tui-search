@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Foundation** - Runnable 3-pane shell, Bubble Tea v2 pinned, ripgrep check, Miami-1984 Theme to Styles factory wired through all panes (completed 2026-06-20)
 - [x] **Phase 2: Search Core** - Streaming ripgrep search with glob filters, option toggles, virtualized grouped results, keyboard navigation (completed 2026-06-21)
 - [x] **Phase 3: Preview Pane** - Syntax-highlighted, match-centered file preview for the selected result (completed 2026-06-22)
-- [ ] **Phase 4: Workspace Persistence** - Add/remove folders, autosaved single workspace, query history, restore-on-launch
+- [x] **Phase 4: Workspace Persistence** - Add/remove folders, autosaved single workspace, query history, restore-on-launch (completed 2026-06-24)
 - [ ] **Phase 5: Replace Engine** - Safe multi-file find & replace: diff preview, per-match toggle, confirm, atomic write, snapshot undo, TOCTOU guard
 - [ ] **Phase 6: Inline Editing + Mouse Polish** - Edit and save the focused file in the preview pane; mouse click-to-focus and scroll
 - [ ] **Phase 7: Theming Extensions + Named Workspaces** - Runtime theme switching, extra built-in themes, custom theme files, multiple named workspaces
@@ -139,7 +139,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2)*
 
-- [ ] 04-03-PLAN.md — restore-on-launch wiring: main.go workspace.Load → app.New(ws,dir,corrupt) seeding paths + searchbar restore + auto-run gate + corrupt notice
+- [x] 04-03-PLAN.md — restore-on-launch wiring: main.go workspace.Load → app.New(ws,dir,corrupt) seeding paths + searchbar restore + auto-run gate + corrupt notice
 
 ### Phase 5: Replace Engine
 
@@ -217,7 +217,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 1. Foundation | 4/4 | Complete   | 2026-06-20 |
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
 | 3. Preview Pane | 3/3 | Complete   | 2026-06-22 |
-| 4. Workspace Persistence | 2/3 | In Progress|  |
+| 4. Workspace Persistence | 3/3 | Complete   | 2026-06-24 |
 | 5. Replace Engine | 0/4 | Not started | - |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |
 | 7. Theming Extensions + Named Workspaces | 0/3 | Not started | - |
