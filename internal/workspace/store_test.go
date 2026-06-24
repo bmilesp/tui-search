@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,6 +51,49 @@ func TestCorruptRecovery(t *testing.T) {
 	}
 	if _, err := os.Stat(orig + ".bak"); err != nil {
 		t.Fatalf("corrupt file must be preserved as default.toml.bak; got err=%v", err)
+	}
+}
+
+// TestCorruptRecoveryRenameFailsOverwrites (WR-06): when the .bak rename fails,
+// Load must not leave the corrupt file in place (which would re-warn forever).
+// It falls back to overwriting the file with serialized defaults via the atomic
+// writer, so a SECOND Load decodes cleanly and is NOT reported corrupt.
+func TestCorruptRecoveryRenameFailsOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	copyFixture(t, dir, "corrupt.toml")
+
+	// Force the rename step to fail so the overwrite fallback runs.
+	orig := renameFn
+	renameFn = func(string, string) error { return errors.New("rename refused") }
+	t.Cleanup(func() { renameFn = orig })
+
+	// First Load: corrupt detected; rename fails; defaults written over the file.
+	_, corrupt, err := Load(dir)
+	if err != nil {
+		t.Fatalf("first Load ioErr on corrupt file (should be nil): %v", err)
+	}
+	if !corrupt {
+		t.Fatalf("first Load must report corrupt=true")
+	}
+
+	p := filepath.Join(dir, "workspaces", "default.toml")
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("file should have been overwritten with defaults, not left missing: %v", err)
+	}
+
+	// Second Load: the file now decodes cleanly — NOT corrupt, no permanent warn.
+	ws2, corrupt2, err := Load(dir)
+	if err != nil {
+		t.Fatalf("second Load ioErr: %v", err)
+	}
+	if corrupt2 {
+		t.Fatalf("after overwrite fallback the file must decode cleanly (corrupt=false) — WR-06")
+	}
+	// The overwritten file is serialized defaults; a TOML round-trip materializes
+	// the nil slices in Default() as empty (non-nil) slices, so compare the
+	// meaningful fields rather than reflect.DeepEqual against Default().
+	if ws2.Version != 1 || ws2.Theme != "miami-1984" || len(ws2.Folders) != 0 {
+		t.Fatalf("overwritten file must hold defaults; got %#v", ws2)
 	}
 }
 
