@@ -24,7 +24,7 @@ import (
 
 func newTestModel(t *testing.T) *teatest.TestModel {
 	t.Helper()
-	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Default(), t.TempDir(), false)
 	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(120, 40))
 }
 
@@ -58,7 +58,7 @@ func (s *spySave) count() int {
 // model plus the two spies.
 func newUnitModel(t *testing.T) (Model, *spySave, *int) {
 	t.Helper()
-	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Default(), t.TempDir(), false)
 	save := &spySave{}
 	m.saveFn = save.fn
 	var searchCalls int
@@ -100,6 +100,111 @@ func applyMsg(m tea.Model, msg tea.Msg) tea.Model {
 // keyF is the 'f' open-folders key; keyEsc closes the modal.
 func keyRune(r rune) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: r, Text: string(r)}
+}
+
+// newRestoreModel builds a Model seeded from a populated Workspace with the save
+// + startSearch spies injected, so restore-on-launch behavior is asserted with no
+// disk write and no real rg subprocess.
+func newRestoreModel(t *testing.T, ws workspace.Workspace, corrupt bool) (Model, *spySave, *int) {
+	t.Helper()
+	m := New(theme.NewStyles(theme.Miami1984()), ws, t.TempDir(), corrupt)
+	save := &spySave{}
+	m.saveFn = save.fn
+	var searchCalls int
+	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd {
+		searchCalls++
+		return nil
+	}
+	return m, save, &searchCalls
+}
+
+// TestRestoreSearchState: New seeded with a populated LastSearch restores the
+// searchbar query, the include/exclude globs, and the case/word/regex toggles
+// (D-06). A false toggle in LastSearch leaves the searchbar default (false).
+func TestRestoreSearchState(t *testing.T) {
+	ws := workspace.Default()
+	ws.LastSearch = workspace.LastSearch{
+		Query:    "foo",
+		Includes: []string{"*.go"},
+		Excludes: []string{"vendor/"},
+		Case:     true,
+		Word:     false,
+		Regex:    true,
+	}
+
+	m, _, _ := newRestoreModel(t, ws, false)
+
+	if got := m.searchbar.Query(); got != "foo" {
+		t.Fatalf("restored query = %q, want %q", got, "foo")
+	}
+	if !m.searchbar.CaseSensitive() {
+		t.Fatalf("restored CaseSensitive = false, want true (D-06)")
+	}
+	if m.searchbar.WholeWord() {
+		t.Fatalf("restored WholeWord = true, want false (D-06)")
+	}
+	if !m.searchbar.Regex() {
+		t.Fatalf("restored Regex = false, want true (D-06)")
+	}
+	if inc := m.searchbar.Includes(); len(inc) != 1 || inc[0] != "*.go" {
+		t.Fatalf("restored Includes = %v, want [*.go]", inc)
+	}
+	if exc := m.searchbar.Excludes(); len(exc) != 1 || exc[0] != "vendor/" {
+		t.Fatalf("restored Excludes = %v, want [vendor/]", exc)
+	}
+}
+
+// TestRestoreAutoRun: Init() auto-runs the restored search (startSearchFn spy
+// fires) ONLY when folders AND a non-empty query both exist; with empty folders
+// OR an empty query Init() returns nil and the spy does NOT fire (D-07).
+func TestRestoreAutoRun(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("folders + query → auto-run", func(t *testing.T) {
+		ws := workspace.Default()
+		ws.Folders = []string{dir}
+		ws.LastSearch.Query = "needle"
+		m, _, searchCalls := newRestoreModel(t, ws, false)
+
+		cmd := m.Init()
+		drainCmd(m, cmd)
+		if *searchCalls != 1 {
+			t.Fatalf("Init auto-run fired %d searches, want 1 (folders+query, D-07)", *searchCalls)
+		}
+	})
+
+	t.Run("empty folders → no auto-run", func(t *testing.T) {
+		ws := workspace.Default() // empty Folders
+		ws.LastSearch.Query = "needle"
+		m, _, searchCalls := newRestoreModel(t, ws, false)
+
+		cmd := m.Init()
+		drainCmd(m, cmd)
+		if *searchCalls != 0 {
+			t.Fatalf("Init fired %d searches with empty folders, want 0 (D-07)", *searchCalls)
+		}
+	})
+
+	t.Run("empty query → no auto-run", func(t *testing.T) {
+		ws := workspace.Default()
+		ws.Folders = []string{dir} // folders but no query
+		m, _, searchCalls := newRestoreModel(t, ws, false)
+
+		cmd := m.Init()
+		drainCmd(m, cmd)
+		if *searchCalls != 0 {
+			t.Fatalf("Init fired %d searches with empty query, want 0 (D-07)", *searchCalls)
+		}
+	})
+}
+
+// TestEmptyWorkspaceNoCWD: New seeded with an empty-Folders Workspace yields
+// m.paths with len==0 (NOT ["."]) — the implicit CWD default is gone (D-04).
+func TestEmptyWorkspaceNoCWD(t *testing.T) {
+	m, _, _ := newRestoreModel(t, workspace.Default(), false)
+	if len(m.paths) != 0 {
+		t.Fatalf("empty workspace seeded m.paths = %v, want len 0 (no CWD default, D-04)", m.paths)
+	}
 }
 
 // TestImmediateSaveOnFolderChange: adding a valid folder and removing a folder
