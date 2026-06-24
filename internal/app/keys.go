@@ -77,6 +77,14 @@ func newKeyMap() keyMap {
 			key.WithKeys("enter"),
 			key.WithHelp("enter", "search"),
 		),
+		// INVARIANT (WR-05): MoveDown/MoveUp share `down`/`up` with SubFocusDown/
+		// SubFocusUp; they are disambiguated ONLY by focus context (results pane vs
+		// search bar, which are mutually exclusive arms in handleKey). They must
+		// NEVER be matched in the focus-independent pre-switch (the NextPane/resize
+		// block in handleKey) or in any shared handler, or `down`/`up` would fire two
+		// semantic actions at once. The `j`/`k` aliases are results-only and must
+		// likewise never be matched while a text field owns input (they are literal
+		// text there — see handleModalKey CR-01 and handleSearchBarKey).
 		MoveDown: key.NewBinding(
 			key.WithKeys("down", "j"),
 			key.WithHelp("↓", "move"),
