@@ -173,29 +173,45 @@ func refreshSuggestions(ti *textinput.Model) {
 
 // AddCurrent validates and adds the path currently in the add input (D-03). It
 // returns true ONLY when a folder was appended (telling the app a save +
-// paths-reseed is due). A path that does not exist sets errMsg "path not
-// found: <value>" and returns false; a path that exists but is not a directory
-// sets "not a directory: <value>" and returns false. On success it resolves the
-// path to absolute (filepath.Abs — D-02), appends a FolderState, clears the
-// input and the error, and returns true.
+// paths-reseed is due). It resolves the typed value to an ABSOLUTE path FIRST,
+// then validates and stores that same absolute path — so the validated entity
+// and the persisted entity always agree, even if the process CWD later changes
+// (WR-04; the phase removed the implicit-CWD assumption, D-04). A path that does
+// not exist sets errMsg "path not found: <abs>" and returns false; a path that
+// exists but is not a directory sets "not a directory: <abs>" and returns false;
+// a path already in the list sets "already added: <abs>" and returns false so
+// the same folder can never be added twice (CR-02 — duplicate path operands
+// would otherwise be passed to ripgrep, doubling every match). On success it
+// appends a FolderState, clears the input and the error, and returns true.
 func (m *FoldersModal) AddCurrent() bool {
 	value := strings.TrimSpace(m.addInput.Value())
 	if value == "" {
 		return false
 	}
-	fi, err := os.Stat(value)
-	if err != nil {
-		m.errMsg = "path not found: " + value
-		return false
-	}
-	if !fi.IsDir() {
-		m.errMsg = "not a directory: " + value
-		return false
-	}
+	// Absolutize first, then validate the absolute path so what we stat is what
+	// we store (WR-04). filepath.Abs already cleans the path, normalizing e.g.
+	// trailing slashes and "." segments before the duplicate comparison.
 	abs, err := filepath.Abs(value)
 	if err != nil {
 		m.errMsg = "path not found: " + value
 		return false
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		m.errMsg = "path not found: " + abs
+		return false
+	}
+	if !fi.IsDir() {
+		m.errMsg = "not a directory: " + abs
+		return false
+	}
+	// Reject a folder already present (compared on the absolutized path that is
+	// actually persisted) so ripgrep never receives duplicate path operands (CR-02).
+	for _, f := range m.folders {
+		if f.Path == abs {
+			m.errMsg = "already added: " + abs
+			return false
+		}
 	}
 	m.folders = append(m.folders, workspace.FolderState{Path: abs})
 	m.addInput.SetValue("")

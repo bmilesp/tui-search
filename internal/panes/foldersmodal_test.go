@@ -71,6 +71,77 @@ func TestAddFolderValidation(t *testing.T) {
 	})
 }
 
+// TestAddFolderRejectsDuplicate (CR-02): adding the same folder twice is
+// rejected on the second add (no append, "already added" error). A relative
+// spelling of an already-added absolute path is recognized as the same folder,
+// since both resolve to the same absolute path.
+func TestAddFolderRejectsDuplicate(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "proj")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	m := newTestModal()
+	m.addInput.SetValue(sub)
+	if !m.AddCurrent() {
+		t.Fatalf("first AddCurrent returned false for a real directory")
+	}
+	if len(m.folders) != 1 {
+		t.Fatalf("after first add folders len = %d, want 1", len(m.folders))
+	}
+
+	// Second add of the exact same path is rejected.
+	m.addInput.SetValue(sub)
+	if m.AddCurrent() {
+		t.Fatalf("second AddCurrent returned true for an already-added path (CR-02)")
+	}
+	if len(m.folders) != 1 {
+		t.Fatalf("duplicate add mutated folders: len = %d, want 1 (CR-02)", len(m.folders))
+	}
+	if !strings.Contains(m.Err(), "already added") {
+		t.Fatalf("errMsg = %q, want it to contain %q (CR-02)", m.Err(), "already added")
+	}
+}
+
+// TestAddFolderRelativeMatchesAbsolute (CR-02/WR-04): a relative spelling of an
+// already-stored absolute path is recognized as a duplicate, because AddCurrent
+// absolutizes BEFORE comparing/storing. This also pins the WR-04 invariant that
+// the validated entity equals the persisted entity (the stored path is always
+// absolute regardless of how it was typed).
+func TestAddFolderRelativeMatchesAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "rel")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	// Run from a CWD where "rel" resolves to <dir>/rel.
+	t.Chdir(dir)
+
+	m := newTestModal()
+	// Add via the relative spelling — stored as absolute (WR-04).
+	m.addInput.SetValue("rel")
+	if !m.AddCurrent() {
+		t.Fatalf("AddCurrent returned false for a real relative dir")
+	}
+	if !filepath.IsAbs(m.folders[0].Path) {
+		t.Fatalf("stored path %q is not absolute (WR-04)", m.folders[0].Path)
+	}
+	if m.folders[0].Path != sub {
+		t.Fatalf("stored path = %q, want the absolutized %q (WR-04)", m.folders[0].Path, sub)
+	}
+
+	// Adding the same folder via its absolute spelling is rejected as a dup.
+	m.addInput.SetValue(sub)
+	if m.AddCurrent() {
+		t.Fatalf("absolute spelling of an already-added relative path was accepted (CR-02)")
+	}
+	if len(m.folders) != 1 {
+		t.Fatalf("duplicate (rel vs abs) add mutated folders: len = %d, want 1 (CR-02)", len(m.folders))
+	}
+}
+
 // TestSuggestionSourceFullPaths: after typing a parent-dir prefix, the textinput
 // suggestions are FULL candidate paths (dir+name via filepath.Join), directories
 // only — never bare basenames (Pitfall 2).
