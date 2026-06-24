@@ -1,0 +1,7 @@
+version = 1
+folders = ["/home/dev/projectA"]
+theme = "miami-1984"
+bogus = "x"
+
+[last_search]
+query = "hello"

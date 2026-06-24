@@ -1,0 +1,11 @@
+version = 1
+folders = ["/home/dev/projectA", "/home/dev/projectB"]
+theme = "miami-1984"
+
+[last_search]
+query = "func main"
+includes = ["*.go", "*.md"]
+excludes = ["vendor/**", "*_test.go"]
+case_sensitive = true
+whole_word = false
+regex = true
