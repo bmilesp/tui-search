@@ -35,6 +35,13 @@ type Styles struct {
 	GutterMatchLine lipgloss.Style // matched line's number + ▸ marker: AccentLavender, bold (D-07)
 	MatchVisible    lipgloss.Style // dim match-block background under every visible match (D-04)
 	MatchActive     lipgloss.Style // bright match-block background under the opened match (D-04)
+
+	// Phase 4 (workspace-persistence) modal roles. Each derives from an existing
+	// Theme accent (no new palette hex — SC-5) so the folders modal consumes
+	// injected styles only and TestNoRawHexInPanes stays green.
+	Modal      lipgloss.Style // folders modal frame: AccentLavender rounded border + interior padding (D-08/D-09)
+	Missing    lipgloss.Style // " (missing)" suffix on a missing folder row: AccentCyan + bold (D-08/D-09)
+	ModalError lipgloss.Style // inline add-folder error under the input: AccentCyan + bold (D-08/D-09)
 }
 
 // Theme returns the palette these Styles were derived from, so consumers that
@@ -84,6 +91,14 @@ func NewStyles(t Theme) Styles {
 		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true), // D-07 matched-line marker
 		MatchVisible:    base.Background(t.MatchBgDim),                 // D-04 dim match block (bg only)
 		MatchActive:     base.Background(t.MatchBgActive),             // D-04 bright match block (bg only)
+
+		// Phase 4 modal roles — one Theme accent → one style, no new colors (SC-5).
+		// The 2/1-cell interior padding from the UI-SPEC lives here (a theme.Styles
+		// style), never as a literal in the pane.
+		Modal: pane.BorderForeground(t.AccentLavender).
+			PaddingLeft(2).PaddingRight(2).PaddingTop(1).PaddingBottom(1), // D-08/D-09 active-surface modal frame
+		Missing:    base.Foreground(t.AccentCyan).Bold(true), // D-08/D-09 " (missing)" warning suffix
+		ModalError: base.Foreground(t.AccentCyan).Bold(true), // D-08/D-09 inline add error
 	}
 }
 
