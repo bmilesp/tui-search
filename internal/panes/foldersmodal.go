@@ -77,6 +77,11 @@ func (m FoldersModal) FolderPaths() []string {
 // Err returns the current inline add-validation error (empty when none).
 func (m FoldersModal) Err() string { return m.errMsg }
 
+// AddInputValue returns the current text in the add-folder input (used by tests
+// to assert that literal path characters reach the field rather than being
+// swallowed as modal commands — CR-01).
+func (m FoldersModal) AddInputValue() string { return m.addInput.Value() }
+
 // MoveUp moves the selection up one folder row (clamped at the top).
 func (m *FoldersModal) MoveUp() {
 	m.cursor--
@@ -243,7 +248,7 @@ func (m FoldersModal) View() string {
 
 	// Faint hint lines (BorderMuted via the Banner role).
 	rows = append(rows, m.styles.Banner.Render("tab to complete · enter to add · esc to close"))
-	rows = append(rows, m.styles.Banner.Render("x remove · ↑/↓ select"))
+	rows = append(rows, m.styles.Banner.Render("del remove · ↑/↓ select"))
 
 	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
 

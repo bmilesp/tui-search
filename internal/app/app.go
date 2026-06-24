@@ -498,28 +498,38 @@ func onGlobField(f panes.SubFocusPos) bool {
 func inTextField(f Focus) bool { return f == FocusSearchBar }
 
 // handleModalKey routes a keypress while the folders modal owns input (the
-// capture state — Pitfall 4). Esc closes; x removes the selected folder and
-// saves immediately (D-11); ↑/↓ navigate; Enter validates+adds and saves
-// immediately (D-11); every OTHER key forwards to the modal's add input so Tab
-// is suggestion-accept (NOT pane-cycle). Folder add/remove re-seed m.paths so a
-// later search uses the updated scope.
+// capture state — Pitfall 4). The add-folder textinput is the active input
+// surface, so the only keys consumed as commands here are ones that can NEVER
+// be literal path text: Esc closes; the bare arrow keys (up/down) navigate the
+// folder list; the delete key removes the selected folder and saves immediately
+// (D-11); Enter validates+adds and saves immediately (D-11). Crucially the
+// result-pane bindings (MoveUp/MoveDown alias j/k, RemoveFolder = bare x) are
+// NOT reused here — they would shadow ordinary path characters and `x` would
+// destructively remove a folder mid-type (CR-01). Every OTHER key forwards to
+// the modal's add input so Tab is suggestion-accept (NOT pane-cycle) and j/k/x
+// type literally. Folder add/remove re-seed m.paths so a later search uses the
+// updated scope.
 func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.String() == "esc":
 		m.modalOpen = false
 		return m, nil
 
-	case key.Matches(msg, m.keys.RemoveFolder):
+	// delete is not a literal path character, so it is safe to consume as the
+	// remove command while the add input owns text (CR-01).
+	case msg.String() == "delete":
 		if m.foldersModal.RemoveSelected() {
 			m.paths = m.foldersModal.FolderPaths()
 			return m, m.saveNow() // immediate, never debounced (D-11)
 		}
 		return m, nil
 
-	case key.Matches(msg, m.keys.MoveUp):
+	// Match the bare arrow keys explicitly rather than reusing MoveUp/MoveDown
+	// (which alias j/k); j and k must fall through to the add input as text (CR-01).
+	case msg.String() == "up":
 		m.foldersModal.MoveUp()
 		return m, nil
-	case key.Matches(msg, m.keys.MoveDown):
+	case msg.String() == "down":
 		m.foldersModal.MoveDown()
 		return m, nil
 

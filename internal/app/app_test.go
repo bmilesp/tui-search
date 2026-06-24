@@ -232,8 +232,9 @@ func TestImmediateSaveOnFolderChange(t *testing.T) {
 		t.Fatalf("add: m.paths = %v, want it re-seeded to 1 folder", mm.paths)
 	}
 
-	// Now remove the selected folder — another immediate save.
-	mdl2, cmd2 := mm.handleModalKey(keyRune('x'))
+	// Now remove the selected folder — another immediate save. The remove key is
+	// `delete` (NOT bare `x`), since the add input owns text (CR-01).
+	mdl2, cmd2 := mm.handleModalKey(tea.KeyPressMsg{Code: tea.KeyDelete})
 	mdl2 = drainCmd(mdl2, cmd2)
 	mm2 := mdl2.(Model)
 
@@ -242,6 +243,35 @@ func TestImmediateSaveOnFolderChange(t *testing.T) {
 	}
 	if len(mm2.paths) != 0 {
 		t.Fatalf("remove: m.paths = %v, want empty after removing the only folder", mm2.paths)
+	}
+}
+
+// TestModalPathCharsReachInput (CR-01): while the folders modal owns input, the
+// keys j, k, and x are literal path characters — they must reach the add-folder
+// textinput, NOT be consumed as nav/remove commands. Pressing `x` in particular
+// must NOT remove the selected folder. Arrow keys still navigate and `delete`
+// still removes.
+func TestModalPathCharsReachInput(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+	m.modalOpen = true
+
+	// Type a path fragment containing j, k, and x (e.g. "/home/jack/x").
+	mdl := tea.Model(m)
+	for _, r := range "/home/jack/x" {
+		var cmd tea.Cmd
+		mdl, cmd = mdl.(Model).handleModalKey(keyRune(r))
+		mdl = drainCmd(mdl, cmd)
+	}
+	mm := mdl.(Model)
+
+	if got := mm.foldersModal.AddInputValue(); got != "/home/jack/x" {
+		t.Fatalf("add input = %q, want the literal typed path %q — j/k/x were swallowed as commands (CR-01)", got, "/home/jack/x")
+	}
+	if save.count() != 0 {
+		t.Fatalf("typing path chars triggered %d immediate saves, want 0 (no command fired, CR-01)", save.count())
+	}
+	if len(mm.foldersModal.Folders()) != 0 {
+		t.Fatalf("typing `x` removed a folder; folders = %v, want none (CR-01)", mm.foldersModal.Folders())
 	}
 }
 

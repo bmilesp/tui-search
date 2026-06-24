@@ -44,7 +44,7 @@ type keyMap struct {
 
 	// Phase 4 (workspace-persistence) bindings.
 	OpenFolders  key.Binding // f — open the folders modal overlay (WS-01/02/03, D-01)
-	RemoveFolder key.Binding // x — remove the selected folder while the modal is open (WS-02, D-11)
+	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -130,8 +130,8 @@ func newKeyMap() keyMap {
 			key.WithHelp("f", "folders"),
 		),
 		RemoveFolder: key.NewBinding(
-			key.WithKeys("x"),
-			key.WithHelp("x", "remove"),
+			key.WithKeys("delete"),
+			key.WithHelp("del", "remove"),
 		),
 	}
 }
