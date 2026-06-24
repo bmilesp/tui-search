@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -15,10 +16,29 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 
+	"tui-search/internal/config"
 	"tui-search/internal/panes"
 	"tui-search/internal/preview"
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
+)
+
+// saveDebounceInterval is the idle window after a keystroke before the
+// debounced workspace save fires (D-10, ~250ms — RESEARCH Pattern 2 / A5).
+const saveDebounceInterval = 250 * time.Millisecond
+
+// saveDebounceMsg is the deferred-save signal armed by scheduleSave; its token
+// is checked against the model's latest saveToken so a stale tick (superseded
+// by a newer keystroke) is dropped without writing (D-10, mirrors searchEpoch).
+type saveDebounceMsg struct{ token int }
+
+// saveOKMsg / saveErrMsg report the outcome of an atomic workspace write that
+// ran off the Update loop (RESEARCH Pattern 2). saveErrMsg surfaces a transient
+// status notice; saveOKMsg clears it.
+type (
+	saveOKMsg  struct{}
+	saveErrMsg struct{ err error }
 )
 
 // Focus is the focused-pane state machine. Tab advances it
@@ -80,6 +100,20 @@ type Model struct {
 	// inject a capture func so the built argv can be asserted with NO real rg
 	// subprocess spawned (mirrors the search package's injectable runRG seam).
 	startSearchFn func(ctx context.Context, epoch int, args []string) tea.Cmd
+
+	// Phase 4 workspace-persistence slice.
+	modalOpen    bool                // the folders modal owns input (capture FSM, D-01)
+	foldersModal panes.FoldersModal  // the folders dialog overlay
+	configDir    string              // workspace config dir (Save target seam)
+	corrupt      bool                // set by Plan 03 when Load found a corrupt file (D-09); false here
+	saveToken    int                 // debounce token; stale saveDebounceMsg dropped (D-10)
+	statusMsg    string              // transient notice (save error / corrupt) above the help bar (OQ-3)
+
+	// saveFn is the atomic-write seam (defaults to workspace.Save). Tests inject a
+	// spy so save-trigger behavior is asserted with NO disk write (mirrors
+	// startSearchFn). Both save paths — debounced typing (D-10) and immediate
+	// discrete actions (D-11) — funnel through this single writer (PERS-01).
+	saveFn func(dir string, ws workspace.Workspace) error
 }
 
 // New constructs the root Model with the injected Styles (single source of
@@ -114,6 +148,13 @@ func New(s theme.Styles, paths []string) Model {
 		// Build the theme-derived Chroma style once (mirrors how New builds the
 		// spinner) and thread it into every load Cmd (SC-1). Stub until 03-02.
 		chromaStyle: preview.MiamiChromaStyle(s.Theme()),
+
+		// Phase 4: the folders modal + the single atomic save writer (PERS-01).
+		// configDir is the path-only XDG seam (Plan 03 may override it); saveFn
+		// defaults to workspace.Save and is overridden by a spy in tests.
+		foldersModal: panes.NewFoldersModal(s),
+		configDir:    config.ConfigDir(),
+		saveFn:       workspace.Save,
 	}
 }
 
@@ -217,6 +258,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.preview.SetError(msg)
 		return m, nil
 
+	// --- Workspace save messages (token-drop guard mirrors searchEpoch) -------
+	case saveDebounceMsg:
+		if msg.token != m.saveToken {
+			return m, nil // a newer keystroke superseded this tick — drop (D-10)
+		}
+		return m, m.saveNow()
+
+	case saveOKMsg:
+		m.statusMsg = "" // a clean write clears any prior notice
+		return m, nil
+
+	case saveErrMsg:
+		m.statusMsg = "save failed: " + msg.err.Error() // transient notice (OQ-3)
+		return m, nil
+
 	case spinner.TickMsg:
 		if !m.inFlight {
 			return m, nil // stopped — ignore stray ticks
@@ -237,9 +293,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // literal — P2-D19); when the results pane is focused, nav keys drive the
 // results model. Ctrl+C always quits; `q` quits only outside a focused field.
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// Ctrl+C is the unconditional quit, even inside a text field (P2-D19).
+	// Ctrl+C is the unconditional quit, even inside a text field (P2-D19) and
+	// even while the modal is open. It FLUSHES the pending debounced save before
+	// exit: tea.Sequence runs saveNow's write to completion BEFORE tea.Quit tears
+	// the program down, so a half-typed query survives an immediate quit (D-10 /
+	// Pitfall 3 / OQ-2 / T-04-11). This must stay the very first branch.
 	if key.Matches(msg, m.keys.Quit) && msg.String() == "ctrl+c" {
-		return m, tea.Quit
+		return m, tea.Sequence(m.saveNow(), tea.Quit)
+	}
+
+	// Modal capture: while the folders modal is open it swallows every key except
+	// the ctrl+c above and its own Esc/Enter/x/nav — placed BEFORE the pane-cycle
+	// switch so Tab/q/search keys never leak to the panes behind it (Pitfall 4).
+	if m.modalOpen {
+		return m.handleModalKey(msg)
+	}
+
+	// Open the folders modal from anywhere (focus-independent): re-validate the
+	// stored folders so missing ones are flagged on open (D-08), then capture.
+	if key.Matches(msg, m.keys.OpenFolders) && !inTextField(m.focus) {
+		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
+		m.modalOpen = true
+		return m, nil
 	}
 
 	// Pane-cycle and resize work regardless of focus.
@@ -358,12 +433,15 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// Forward every other key to the sub-focused field so `q` is literal (P2-D19).
 	// A glob edit re-runs the search when a query exists (UI-SPEC re-run on change).
+	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete
+	// actions are never debounced, only continuous text is.
 	typeCmd := m.searchbar.Update(msg)
+	save := m.scheduleSave()
 	if onGlobField(m.searchbar.SubFocus()) && m.searchbar.Query() != "" {
 		launch := m.launchSearch()
-		return m, tea.Batch(typeCmd, launch)
+		return m, tea.Batch(typeCmd, launch, save)
 	}
-	return m, typeCmd
+	return m, tea.Batch(typeCmd, save)
 }
 
 // onGlobField reports whether the sub-focus is one of the two glob fields, where
@@ -372,13 +450,108 @@ func onGlobField(f panes.SubFocusPos) bool {
 	return f == panes.SubInclude || f == panes.SubExclude
 }
 
+// inTextField reports whether a typed letter (e.g. `f`) should be literal text
+// rather than an app command. The search bar hosts textinput fields, so `f`
+// there types a character; from the results/preview panes `f` opens the modal.
+func inTextField(f Focus) bool { return f == FocusSearchBar }
+
+// handleModalKey routes a keypress while the folders modal owns input (the
+// capture state — Pitfall 4). Esc closes; x removes the selected folder and
+// saves immediately (D-11); ↑/↓ navigate; Enter validates+adds and saves
+// immediately (D-11); every OTHER key forwards to the modal's add input so Tab
+// is suggestion-accept (NOT pane-cycle). Folder add/remove re-seed m.paths so a
+// later search uses the updated scope.
+func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case msg.String() == "esc":
+		m.modalOpen = false
+		return m, nil
+
+	case key.Matches(msg, m.keys.RemoveFolder):
+		if m.foldersModal.RemoveSelected() {
+			m.paths = m.foldersModal.FolderPaths()
+			return m, m.saveNow() // immediate, never debounced (D-11)
+		}
+		return m, nil
+
+	case key.Matches(msg, m.keys.MoveUp):
+		m.foldersModal.MoveUp()
+		return m, nil
+	case key.Matches(msg, m.keys.MoveDown):
+		m.foldersModal.MoveDown()
+		return m, nil
+
+	case key.Matches(msg, m.keys.Submit):
+		if m.foldersModal.AddCurrent() {
+			m.paths = m.foldersModal.FolderPaths()
+			return m, m.saveNow() // immediate (D-11)
+		}
+		return m, nil // invalid path → inline error already set, no save
+	}
+
+	// Every other key (incl. Tab for suggestion-accept) goes to the add input.
+	cmd := m.foldersModal.Update(msg)
+	return m, cmd
+}
+
+// scheduleSave arms a debounced workspace save: it bumps the token, captures it,
+// and returns a tea.Tick that fires after the idle window. Only the latest token
+// actually writes — a newer keystroke supersedes an in-flight tick (D-10).
+func (m *Model) scheduleSave() tea.Cmd {
+	m.saveToken++
+	tok := m.saveToken
+	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
+		return saveDebounceMsg{token: tok}
+	})
+}
+
+// snapshotWorkspace builds a Workspace value from the current model state. It is
+// called in the Update body (it reads model state); the actual write runs in the
+// tea.Cmd saveNow returns (I/O off the Update loop — RESEARCH Pattern 2). The
+// runtime "missing" flag is NOT persisted — only FolderPaths() (T-04-10).
+func (m Model) snapshotWorkspace() workspace.Workspace {
+	return workspace.Workspace{
+		Version: 1,
+		Folders: m.foldersModal.FolderPaths(),
+		Theme:   "miami-1984",
+		LastSearch: workspace.LastSearch{
+			Query:    m.searchbar.Query(),
+			Includes: m.searchbar.Includes(),
+			Excludes: m.searchbar.Excludes(),
+			Case:     m.searchbar.CaseSensitive(),
+			Word:     m.searchbar.WholeWord(),
+			Regex:    m.searchbar.Regex(),
+		},
+	}
+}
+
+// saveNow snapshots the current state (in the Update body) and returns a tea.Cmd
+// that writes it atomically through the single saveFn writer, OFF the Update
+// loop. Both the debounced (D-10) and immediate (D-11) paths reach the one
+// writer here (PERS-01). Used by the quit-flush sequence too (OQ-2).
+func (m Model) saveNow() tea.Cmd {
+	ws := m.snapshotWorkspace()
+	dir := m.configDir
+	fn := m.saveFn
+	return func() tea.Msg {
+		if err := fn(dir, ws); err != nil {
+			return saveErrMsg{err: err}
+		}
+		return saveOKMsg{}
+	}
+}
+
 // afterControlChange re-runs the search when a non-empty query exists, else just
 // keeps the updated toggle state. It is the shared tail for the toggle actions.
+// A toggle flip is a discrete deliberate action, so it saves IMMEDIATELY (D-11),
+// never debounced — batched alongside any re-run.
 func (m Model) afterControlChange() (tea.Model, tea.Cmd) {
+	save := m.saveNow()
 	if m.searchbar.Query() == "" {
-		return m, nil // state updated; nothing to search yet
+		return m, save // state updated; nothing to search yet, but persist the flip
 	}
-	return m.rerunSearch()
+	mdl, launch := m.rerunSearch()
+	return mdl, tea.Batch(launch, save)
 }
 
 // rerunSearch begins a fresh run and returns the (model, launch-cmd) pair for the
@@ -394,6 +567,15 @@ func (m *Model) rerunSearch() (tea.Model, tea.Cmd) {
 // Paths seam, and returns the rg stream (via the startSearchFn seam) + spinner
 // tick batch (P2-D16 re-run on change; SRCH-03/04/05/08/09 threaded here).
 func (m *Model) launchSearch() tea.Cmd {
+	// D-04 / Pitfall 1: an empty workspace must NEVER spawn rg — rg with no path
+	// operand searches the CWD recursively, silently reintroducing the implicit-
+	// CWD root D-04 removes. Short-circuit before building argv and show the
+	// add-a-folder prompt instead (T-04-09).
+	if len(m.paths) == 0 {
+		m.results.ShowEmptyPrompt()
+		return nil
+	}
+
 	m.searchEpoch++
 	if m.cancel != nil {
 		m.cancel()
@@ -463,6 +645,11 @@ func (m *Model) relayout() {
 	m.lastInnerW = lay.RightInnerWidth
 	m.lastInnerH = lay.BodyInnerHeight
 
+	// Size the folders modal against the full terminal width (it centers over the
+	// whole frame); the pane clamps to min(width-8, 72) internally.
+	m.foldersModal.SetWidth(m.width)
+	m.foldersModal.SetHeight(m.height)
+
 	m.help.SetWidth(m.width)
 }
 
@@ -487,7 +674,24 @@ func (m Model) View() tea.View {
 			leftCol,
 			m.preview.View(m.focus == FocusPreview),
 		)
-		content = lipgloss.JoinVertical(lipgloss.Left, body, m.helpBar())
+		bottom := m.helpBar()
+		if m.statusMsg != "" {
+			// Transient save-error / corrupt notice rendered above the help bar in
+			// the AccentCyan warning style (OQ-3; reuses ModalError's accent role).
+			bottom = lipgloss.JoinVertical(lipgloss.Left, m.styles.ModalError.Render(m.statusMsg), bottom)
+		}
+		content = lipgloss.JoinVertical(lipgloss.Left, body, bottom)
+
+		// Overlay the folders modal centered over the composed body when open
+		// (RESEARCH Pattern 1). lipgloss.Place replaces the frame with the
+		// centered modal-on-whitespace; the panes behind are hidden, not dimmed.
+		if m.modalOpen {
+			content = lipgloss.Place(
+				m.width, m.height,
+				lipgloss.Center, lipgloss.Center,
+				m.foldersModal.View(),
+			)
+		}
 	}
 
 	v := tea.NewView(content)

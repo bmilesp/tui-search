@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
 )
 
 // Wave 0 RED tests for SC-1 (3-pane render), SC-2 (focus cycle), SC-3 (layout
@@ -23,6 +26,230 @@ func newTestModel(t *testing.T) *teatest.TestModel {
 	t.Helper()
 	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
 	return teatest.NewTestModel(t, m, teatest.WithInitialTermSize(120, 40))
+}
+
+// --- Phase 4 helpers ------------------------------------------------------
+
+// spySave is a thread-safe saveFn spy: it counts calls and records the last
+// Workspace snapshot without touching disk (mirrors the startSearchFn seam).
+type spySave struct {
+	mu    sync.Mutex
+	calls int
+	last  workspace.Workspace
+	err   error
+}
+
+func (s *spySave) fn(_ string, ws workspace.Workspace) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	s.last = ws
+	return s.err
+}
+
+func (s *spySave) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// newUnitModel builds a Model with a save spy and a no-op startSearch spy
+// injected so no disk write and no real rg subprocess occur. It returns the
+// model plus the two spies.
+func newUnitModel(t *testing.T) (Model, *spySave, *int) {
+	t.Helper()
+	m := New(theme.NewStyles(theme.Miami1984()), []string{"."})
+	save := &spySave{}
+	m.saveFn = save.fn
+	var searchCalls int
+	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd {
+		searchCalls++
+		return nil
+	}
+	return m, save, &searchCalls
+}
+
+// drainCmd executes a tea.Cmd to completion, feeding any resulting message back
+// into the model's Update, and recursively running batched/sequenced sub-Cmds
+// so a saveNow closure (which writes via the spy) actually runs in the test.
+func drainCmd(m tea.Model, cmd tea.Cmd) tea.Model {
+	if cmd == nil {
+		return m
+	}
+	msg := cmd()
+	return applyMsg(m, msg)
+}
+
+func applyMsg(m tea.Model, msg tea.Msg) tea.Model {
+	switch v := msg.(type) {
+	case nil:
+		return m
+	case tea.BatchMsg:
+		for _, c := range v {
+			m = drainCmd(m, c)
+		}
+		return m
+	case tea.QuitMsg:
+		return m // quit is a no-op in unit tests
+	default:
+		nm, cmd := m.Update(msg)
+		return drainCmd(nm, cmd)
+	}
+}
+
+// keyF is the 'f' open-folders key; keyEsc closes the modal.
+func keyRune(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Text: string(r)}
+}
+
+// TestImmediateSaveOnFolderChange: adding a valid folder and removing a folder
+// each call the saveFn exactly once (immediate, no debounce) and re-seed
+// m.paths to the modal's FolderPaths (D-11).
+func TestImmediateSaveOnFolderChange(t *testing.T) {
+	dir := t.TempDir()
+
+	m, save, _ := newUnitModel(t)
+	m.modalOpen = true
+
+	// Type a valid directory path into the add input, char by char.
+	for _, r := range dir {
+		m.foldersModal.Update(keyRune(r))
+	}
+
+	mdl, cmd := m.handleModalKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	mdl = drainCmd(mdl, cmd)
+	mm := mdl.(Model)
+
+	if save.count() != 1 {
+		t.Fatalf("add: saveFn called %d times, want 1 (immediate, D-11)", save.count())
+	}
+	if len(mm.paths) != 1 {
+		t.Fatalf("add: m.paths = %v, want it re-seeded to 1 folder", mm.paths)
+	}
+
+	// Now remove the selected folder — another immediate save.
+	mdl2, cmd2 := mm.handleModalKey(keyRune('x'))
+	mdl2 = drainCmd(mdl2, cmd2)
+	mm2 := mdl2.(Model)
+
+	if save.count() != 2 {
+		t.Fatalf("remove: saveFn called %d times total, want 2 (immediate, D-11)", save.count())
+	}
+	if len(mm2.paths) != 0 {
+		t.Fatalf("remove: m.paths = %v, want empty after removing the only folder", mm2.paths)
+	}
+}
+
+// TestDebouncedSave: typing into the query field arms a tea.Tick debounce; a
+// saveDebounceMsg with a stale token is dropped (no save), and the latest token
+// triggers exactly one saveNow (D-10).
+func TestDebouncedSave(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+
+	// Type a query character — arms scheduleSave (token becomes 1).
+	mdl, cmd := m.handleSearchBarKey(keyRune('a'))
+	_ = cmd // the returned batch contains the typed-cmd + the tick; we don't fire the tick here
+	mm := mdl.(Model)
+	if mm.saveToken != 1 {
+		t.Fatalf("saveToken = %d, want 1 after one keystroke", mm.saveToken)
+	}
+
+	// A stale token tick is dropped (no write).
+	mdl2, cmd2 := mm.Update(saveDebounceMsg{token: 0})
+	mdl2 = drainCmd(mdl2, cmd2)
+	if save.count() != 0 {
+		t.Fatalf("stale-token tick triggered %d saves, want 0 (dropped, D-10)", save.count())
+	}
+
+	// The latest token fires exactly one save.
+	mdl3, cmd3 := mdl2.(Model).Update(saveDebounceMsg{token: 1})
+	mdl3 = drainCmd(mdl3, cmd3)
+	if save.count() != 1 {
+		t.Fatalf("latest-token tick triggered %d saves, want exactly 1 (D-10)", save.count())
+	}
+	if mdl3.(Model).snapshotWorkspace().LastSearch.Query != "a" {
+		t.Fatalf("snapshot query = %q, want the typed %q", mdl3.(Model).snapshotWorkspace().LastSearch.Query, "a")
+	}
+}
+
+// TestQuitFlushesPendingSave: typing (arming the debounce) then pressing ctrl+c
+// returns a NON-NIL command (the tea.Sequence(saveNow, Quit) flush). We assert
+// the ctrl+c branch returns a flush command and that the flushed saveNow Cmd —
+// the first element of that sequence — actually writes the half-typed query
+// through the spy (D-10 / OQ-2). tea.Sequence's wrapper msg is unexported, so
+// we drive saveNow() directly to prove the write content + single-call
+// semantics, and separately assert ctrl+c yields a non-nil (flush) command.
+func TestQuitFlushesPendingSave(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+
+	// Type a character into the query field (arms the debounce).
+	mdl, _ := m.handleSearchBarKey(keyRune('h'))
+	mm := mdl.(Model)
+
+	// ctrl+c → must return a (non-nil) flush command, NOT a bare tea.Quit.
+	_, cmd := mm.handleKey(tea.KeyPressMsg{Code: 'c', Text: "c", Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("ctrl+c returned a nil cmd, want tea.Sequence(saveNow, Quit) flush")
+	}
+
+	// The flushed saveNow Cmd writes the pending half-typed query exactly once.
+	drainCmd(mm, mm.saveNow())
+	if save.count() != 1 {
+		t.Fatalf("quit-flush: saveNow wrote %d times, want exactly 1 (D-10/OQ-2)", save.count())
+	}
+	if save.last.LastSearch.Query != "h" {
+		t.Fatalf("quit-flush: flushed query = %q, want the half-typed %q", save.last.LastSearch.Query, "h")
+	}
+}
+
+// TestEmptyFoldersNoSearch: with m.paths empty, pressing Enter on a non-empty
+// query does NOT call startSearchFn; the results pane shows the empty-workspace
+// prompt instead (D-04 / Pitfall 1).
+func TestEmptyFoldersNoSearch(t *testing.T) {
+	m, _, searchCalls := newUnitModel(t)
+	m.paths = nil // empty workspace (Plan 03 removes the ["."] New fallback)
+	m.searchbar.SetQuery("needle")
+	// Give the model a real window so View composes the panes, not the too-small guard.
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = sized.(Model)
+
+	mdl, cmd := m.handleSearchBarKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	mdl = drainCmd(mdl, cmd)
+	mm := mdl.(Model)
+
+	if *searchCalls != 0 {
+		t.Fatalf("startSearchFn called %d times with empty paths, want 0 (D-04)", *searchCalls)
+	}
+	view := mm.View()
+	if !bytes.Contains([]byte(view.Content), []byte("No folders in this workspace")) {
+		t.Fatalf("View missing the empty-workspace prompt:\n%s", view.Content)
+	}
+}
+
+// TestFoldersModal (teatest): pressing `f` opens the modal (output contains
+// "Workspace Folders"); while open Esc closes it. Tab must not change pane
+// focus behind it (capture) — asserted by the modal staying open after Tab.
+func TestFoldersModal(t *testing.T) {
+	tm := newTestModel(t)
+	tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	// Focus the results pane (Tab once) so `f` is a command, not literal text.
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Open the modal.
+	tm.Send(keyRune('f'))
+
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		return bytes.Contains(b, []byte("Workspace Folders"))
+	}, teatest.WithDuration(2*time.Second))
+
+	// Esc closes the modal — "Workspace Folders" disappears.
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		return !bytes.Contains(b, []byte("Workspace Folders"))
+	}, teatest.WithDuration(2*time.Second))
+
+	tm.Send(tea.Quit())
+	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 }
 
 // SC-1: app renders a 3-pane layout. We assert the rendered frame contains

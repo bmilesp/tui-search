@@ -41,6 +41,10 @@ type keyMap struct {
 	ToggleRegex  key.Binding // alt+r — flip regex (SRCH-05, P2-D16)
 	SubFocusDown key.Binding // down — move sub-focus down within the search bar (P2-D15)
 	SubFocusUp   key.Binding // up   — move sub-focus up within the search bar (P2-D15)
+
+	// Phase 4 (workspace-persistence) bindings.
+	OpenFolders  key.Binding // f — open the folders modal overlay (WS-01/02/03, D-01)
+	RemoveFolder key.Binding // x — remove the selected folder while the modal is open (WS-02, D-11)
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -121,6 +125,14 @@ func newKeyMap() keyMap {
 			key.WithKeys("up"),
 			key.WithHelp("↑", "prev field"),
 		),
+		OpenFolders: key.NewBinding(
+			key.WithKeys("f"),
+			key.WithHelp("f", "folders"),
+		),
+		RemoveFolder: key.NewBinding(
+			key.WithKeys("x"),
+			key.WithHelp("x", "remove"),
+		),
 	}
 }
 
@@ -133,7 +145,7 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 // in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
 // space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.

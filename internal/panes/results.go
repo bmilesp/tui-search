@@ -16,11 +16,12 @@ import (
 type resultState int
 
 const (
-	stateEmpty     resultState = iota // no search yet — the Phase-1 placeholder
-	stateInFlight                     // streaming: count header + spinner
-	stateResults                      // results present (with optional banner)
-	stateNoResults                    // a finished run with zero matches
-	stateErrored                      // rg exit 2 — stderr first line inline
+	stateEmpty           resultState = iota // no search yet — the Phase-1 placeholder
+	stateInFlight                           // streaming: count header + spinner
+	stateResults                            // results present (with optional banner)
+	stateNoResults                          // a finished run with zero matches
+	stateErrored                            // rg exit 2 — stderr first line inline
+	stateEmptyWorkspace                     // no folders in the workspace — add-a-folder prompt (D-04)
 )
 
 // rowKind discriminates a flattened tree row.
@@ -79,6 +80,11 @@ func (r *Results) SetHeight(h int) { r.height = h }
 // SetSpinner injects the current spinner frame (rendered by the app's
 // spinner.Model) so the count header can append it while in-flight (P2-D08).
 func (r *Results) SetSpinner(frame string) { r.spinnerView = frame }
+
+// ShowEmptyPrompt forces the empty-workspace prompt: when the workspace has no
+// folders the app short-circuits before rg and shows "add a folder" instead of
+// running a search against an implicit CWD (D-04 / Pitfall 1).
+func (r *Results) ShowEmptyPrompt() { r.state = stateEmptyWorkspace }
 
 // Truncated reports whether the cap was hit and the truncation banner is shown.
 func (r Results) Truncated() bool { return r.truncated }
@@ -316,6 +322,8 @@ func (r Results) View(focused bool) string {
 	switch r.state {
 	case stateEmpty:
 		body = r.styles.Base.Render("No search yet — type a query and press Enter.")
+	case stateEmptyWorkspace:
+		body = r.renderEmptyWorkspace()
 	case stateErrored:
 		body = r.renderError()
 	case stateNoResults:
@@ -324,6 +332,17 @@ func (r Results) View(focused bool) string {
 		body = r.renderList()
 	}
 	return style.Render(body)
+}
+
+// renderEmptyWorkspace composes the verbatim empty-workspace prompt (D-04): a
+// heading plus the "press f to add a folder" call to action. It fires when the
+// workspace has no folders so a query never spawns rg against an implicit CWD.
+func (r Results) renderEmptyWorkspace() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		r.styles.Base.Render("No folders in this workspace"),
+		r.styles.Banner.Render("Press f to add a folder to search."),
+	)
 }
 
 // renderNoResults composes the verbatim no-results copy (P2-D11).
