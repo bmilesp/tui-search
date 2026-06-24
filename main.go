@@ -19,6 +19,7 @@ import (
 	"tui-search/internal/config"
 	"tui-search/internal/preflight"
 	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
 )
 
 func main() {
@@ -30,16 +31,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Establish the XDG config dir seam (path only this phase; persistence is
-	// Phase 4). Resolving it here keeps the path contract in front of the TUI.
-	_ = config.ConfigDir()
+	// Resolve the XDG config dir — the workspace load/save target.
+	dir := config.ConfigDir()
 
 	// Build the injected Styles once and hand them to the root model (SC-5).
 	styles := theme.NewStyles(theme.Miami1984())
 
-	// Paths seam: default to the current working directory this phase; Phase 4
-	// populates the list from the workspace folders (RESEARCH Open Q1).
-	p := tea.NewProgram(app.New(styles, []string{"."}))
+	// Load the persisted workspace (PERS-03). The ioErr is non-fatal: a fresh or
+	// corrupt load already yields a usable Default(), and a corrupt file is
+	// surfaced in-app via the corrupt flag (D-09), never at the CLI. The folders
+	// seed the search scope (no implicit CWD default — D-04) and the last-search
+	// state restores the searchbar.
+	ws, corrupt, _ := workspace.Load(dir)
+
+	p := tea.NewProgram(app.New(styles, ws, dir, corrupt))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "tui-search:", err)
 		os.Exit(1)
