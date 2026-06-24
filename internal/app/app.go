@@ -7,6 +7,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -335,13 +337,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // literal — P2-D19); when the results pane is focused, nav keys drive the
 // results model. Ctrl+C always quits; `q` quits only outside a focused field.
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// Ctrl+C is the unconditional quit, even inside a text field (P2-D19) and
-	// even while the modal is open. It FLUSHES the pending debounced save before
-	// exit: tea.Sequence runs saveNow's write to completion BEFORE tea.Quit tears
-	// the program down, so a half-typed query survives an immediate quit (D-10 /
-	// Pitfall 3 / OQ-2 / T-04-11). This must stay the very first branch.
-	if key.Matches(msg, m.keys.Quit) && msg.String() == "ctrl+c" {
-		return m, tea.Sequence(m.saveNow(), tea.Quit)
+	// Quit FLUSHES the pending debounced save before exit so a half-typed query
+	// survives an immediate quit (D-10 / Pitfall 3 / OQ-2 / T-04-11). BOTH quit
+	// keys route through the same flush (WR-01): ctrl+c is the unconditional quit
+	// even inside a text field (P2-D19) and even while the modal is open, while
+	// the bare `q` quits only outside a focused text field (so it stays literal
+	// while typing a query). The flush runs the write synchronously and surfaces a
+	// failure to stderr rather than via a status message that tea.Quit would tear
+	// down before rendering (WR-02). This must stay the very first branch.
+	if msg.String() == "ctrl+c" || (key.Matches(msg, m.keys.Quit) && !inTextField(m.focus)) {
+		return m, tea.Sequence(m.quitFlush(), tea.Quit)
 	}
 
 	// Modal capture: while the folders modal is open it swallows every key except
@@ -407,15 +412,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.selectAndLoad(sel)
 			}
 			return m, nil
-		case key.Matches(msg, m.keys.Quit):
-			return m, tea.Quit
+			// Quit (`q` outside a text field) is handled by the flush branch at the
+			// top of handleKey (WR-01) — no bare tea.Quit here, or it would skip the
+			// pending-save flush.
 		}
 		return m, nil
 
-	default: // FocusPreview — only quit is meaningful this phase.
-		if key.Matches(msg, m.keys.Quit) {
-			return m, tea.Quit
-		}
+	default: // FocusPreview — quit is handled by the flush branch at the top of
+		// handleKey (WR-01); nothing else is meaningful this phase.
 		return m, nil
 	}
 }
@@ -590,6 +594,26 @@ func (m Model) saveNow() tea.Cmd {
 			return saveErrMsg{err: err}
 		}
 		return saveOKMsg{}
+	}
+}
+
+// quitFlush is the save Cmd used on the quit path (WR-01/WR-02). It mirrors
+// saveNow — snapshotting in the Update body and writing through the single saveFn
+// off the loop — but it does NOT return a saveErrMsg, because the tea.Quit that
+// follows in the sequence tears the program down before any Update could render
+// it (WR-02). Instead a failed final flush is reported to stderr, mirroring
+// main.go's preflight pattern, so the user is never silently told nothing while
+// the half-typed state is lost (CLAUDE.md "never destroy data silently"). It
+// returns a nil-message Cmd so the sequence proceeds to tea.Quit either way.
+func (m Model) quitFlush() tea.Cmd {
+	ws := m.snapshotWorkspace()
+	dir := m.configDir
+	fn := m.saveFn
+	return func() tea.Msg {
+		if err := fn(dir, ws); err != nil {
+			fmt.Fprintf(os.Stderr, "tui-search: could not save workspace on quit: %v\n", err)
+		}
+		return nil
 	}
 }
 

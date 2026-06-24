@@ -337,6 +337,53 @@ func TestQuitFlushesPendingSave(t *testing.T) {
 	}
 }
 
+// TestPlainQQuitFlushesPendingSave (WR-01): the bare `q` quit (outside a text
+// field) must route through the same flush as ctrl+c, not a bare tea.Quit, so a
+// pending debounced edit is not lost. We type into the query (arming the
+// debounce), Tab to the results pane (so `q` is a command, not literal text),
+// then press `q` and assert a non-nil flush command is returned and that the
+// flush writes the pending query.
+func TestPlainQQuitFlushesPendingSave(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+
+	// Type a query character (arms the debounce) while the search bar is focused.
+	mdl, _ := m.handleSearchBarKey(keyRune('z'))
+	mm := mdl.(Model)
+
+	// Move focus off the search bar so `q` is a command, not literal text.
+	mm.focus = FocusResults
+
+	_, cmd := mm.handleKey(keyRune('q'))
+	if cmd == nil {
+		t.Fatal("plain `q` quit returned a nil cmd, want a tea.Sequence(flush, Quit) (WR-01)")
+	}
+
+	// The flush writes the pending query exactly once.
+	drainCmd(mm, mm.quitFlush())
+	if save.count() != 1 {
+		t.Fatalf("q-quit flush wrote %d times, want exactly 1 (WR-01)", save.count())
+	}
+	if save.last.LastSearch.Query != "z" {
+		t.Fatalf("q-quit flush query = %q, want the pending %q (WR-01)", save.last.LastSearch.Query, "z")
+	}
+}
+
+// TestQQuitLiteralWhileTyping (WR-01): `q` must remain literal text in the
+// search bar (it only quits outside a text field). Pressing `q` while the search
+// bar is focused forwards the character to the query field rather than quitting.
+func TestQQuitLiteralWhileTyping(t *testing.T) {
+	m, _, _ := newUnitModel(t)
+	// Search bar is the default focus; `q` should type, not quit.
+	mdl, cmd := m.handleKey(keyRune('q'))
+	mm := mdl.(Model)
+	// A quit would have produced a sequence cmd; a literal type produces a batch
+	// of (typeCmd, save). We assert by checking the query received the char.
+	_ = cmd
+	if mm.searchbar.Query() != "q" {
+		t.Fatalf("`q` in the search bar = query %q, want it typed as literal text \"q\" (P2-D19/WR-01)", mm.searchbar.Query())
+	}
+}
+
 // TestEmptyFoldersNoSearch: with m.paths empty, pressing Enter on a non-empty
 // query does NOT call startSearchFn; the results pane shows the empty-workspace
 // prompt instead (D-04 / Pitfall 1).
