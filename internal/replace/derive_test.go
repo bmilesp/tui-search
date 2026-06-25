@@ -82,7 +82,9 @@ func TestExpand(t *testing.T) {
 	t.Run("numbered capture group", func(t *testing.T) {
 		orig := []byte("ann@x bob@y\n")
 		re := compile(t, `(\w+)@`, true, true)
-		edits, err := DeriveEdits(orig, re, []byte("$1_AT"), false)
+		// ${1} braces are required to delimit group 1 from the following "_AT"
+		// (Go's Expand longest-name rule reads bare "$1_AT" as group "1_AT").
+		edits, err := DeriveEdits(orig, re, []byte("${1}_AT"), false)
 		if err != nil {
 			t.Fatalf("DeriveEdits error: %v", err)
 		}

@@ -42,6 +42,15 @@ type Styles struct {
 	Modal      lipgloss.Style // folders modal frame: AccentLavender rounded border + interior padding (D-08/D-09)
 	Missing    lipgloss.Style // " (missing)" suffix on a missing folder row: AccentCyan + bold (D-08/D-09)
 	ModalError lipgloss.Style // inline add-folder error under the input: AccentCyan + bold (D-08/D-09)
+
+	// Phase 5 (replace-engine) diff roles. DiffOldSpan/DiffNewSpan derive from the
+	// new DiffOld/DiffNew anchors (the only new raw hex, in theme.go — SC-5);
+	// DiffExcluded reuses the existing BorderMuted anchor (NO new hex) for the D-09
+	// excluded-match treatment that Plan 05-03 consumes. Panes consume these injected
+	// styles only, never the raw anchors.
+	DiffOldSpan  lipgloss.Style // found/removed span in the inline diff: DiffOld fg (D-07)
+	DiffNewSpan  lipgloss.Style // replacement/added span in the inline diff: DiffNew fg (D-07)
+	DiffExcluded lipgloss.Style // excluded match/file: BorderMuted fg + strikethrough + faint (D-09)
 }
 
 // Theme returns the palette these Styles were derived from, so consumers that
@@ -99,6 +108,17 @@ func NewStyles(t Theme) Styles {
 			PaddingLeft(2).PaddingRight(2).PaddingTop(1).PaddingBottom(1), // D-08/D-09 active-surface modal frame
 		Missing:    base.Foreground(t.AccentCyan).Bold(true), // D-08/D-09 " (missing)" warning suffix
 		ModalError: base.Foreground(t.AccentCyan).Bold(true), // D-08/D-09 inline add error
+
+		// Phase 5 diff roles — one Theme field → one style, mirroring
+		// MatchVisible/MatchActive. DiffOldSpan/DiffNewSpan are FOREGROUND tints (not
+		// bold — old/new are distinguished by color, never weight, per UI-SPEC
+		// §Typography) so they stay legible on BgCharcoal and over a BorderMuted-faint
+		// context line (D-07). DiffExcluded reuses the existing BorderMuted anchor with
+		// strikethrough + faint for the D-09 excluded treatment Plan 05-03 consumes —
+		// NO new raw hex; excluded reuses the muted context color (SC-5).
+		DiffOldSpan:  base.Foreground(t.DiffOld),                                   // D-07 removed span (rose fg)
+		DiffNewSpan:  base.Foreground(t.DiffNew),                                   // D-07 added span (mint fg)
+		DiffExcluded: base.Foreground(t.BorderMuted).Strikethrough(true).Faint(true), // D-09 excluded match/file
 	}
 }
 

@@ -29,6 +29,16 @@ type Theme struct {
 	// styles.go or the panes (SC-5).
 	MatchBgDim    color.Color // background under EVERY visible match occurrence (dim)
 	MatchBgActive color.Color // background under the OPENED match span (bright)
+
+	// Diff span anchors (Phase 5, D-07). The lavender+cyan Miami-1984 palette owns
+	// neither red nor green, but CONTEXT D-07 mandates an old=red / new=green diff
+	// convention — so these are the ONLY new raw-hex anchors this phase, added here
+	// (never in styles.go or the panes — SC-5) exactly as MatchBgDim/MatchBgActive
+	// were. Both are AA-legible foreground tints on BgCharcoal and over a
+	// BorderMuted-faint context line; rose-vs-mint lightness contrast keeps old↔new
+	// distinguishable for color-vision users without relying on hue alone.
+	DiffOld color.Color // found/removed span in the inline diff (synth-rose red)
+	DiffNew color.Color // replacement/added span in the inline diff (mint green)
 }
 
 // Miami1984 returns the default theme palette: a restrained pastel-synth
@@ -56,5 +66,11 @@ func Miami1984() Theme {
 		// brighter darkened-cyan, both kept dark-mid for token-fg legibility (SC-3).
 		MatchBgDim:    lipgloss.Color("#3a3a5c"), // dim block under all visible matches
 		MatchBgActive: lipgloss.Color("#2d6a8a"), // bright block under the opened match
+
+		// Diff anchors (D-07 starting points, retunable like the others): a
+		// synth-rose red and a soft mint-green, both AA-legible on the charcoal base
+		// and chosen for strong lightness contrast so old↔new survives without hue.
+		DiffOld: lipgloss.Color("#f38ba8"), // found/removed span (synth-rose red, D-07)
+		DiffNew: lipgloss.Color("#a6e3a1"), // replacement/added span (mint green, D-07)
 	}
 }
