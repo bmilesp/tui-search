@@ -125,12 +125,13 @@ func (r Results) IncludedCount() int {
 }
 
 // contextPctNum / contextPctDen express the FIXED context-window width as a
-// fraction of the results pane width: 25% (D-17 AMENDED). The window is NOT
-// user-adjustable — the `[`/`]` keys reverted to pane-split resize (their original
-// Phase 2 role) and no longer touch this. The match-centered windowing stays; only
-// the width is now this constant fraction of the pane.
+// fraction of the results pane width: 75% — i.e. 25% NARROWER than the pane
+// (D-17 AMENDED; the user's "25%" meant 25% less than pane width, not 25% of it).
+// The window is NOT user-adjustable — the `[`/`]` keys reverted to pane-split
+// resize (their original Phase 2 role) and no longer touch this. The match-centered
+// windowing stays; only the width is now this constant fraction of the pane.
 const (
-	contextPctNum = 1
+	contextPctNum = 3
 	contextPctDen = 4
 )
 
@@ -138,10 +139,10 @@ const (
 // collapses below a readable span on a very narrow pane (D-17).
 const contextFloor = 8
 
-// contextWindowWidth returns the FIXED single-line context-window width: 25% of the
-// current pane width, floored at contextFloor so a tiny pane still shows a readable
-// span (D-17 AMENDED). It is computed from r.width on every render rather than held
-// as adjustable state.
+// contextWindowWidth returns the FIXED single-line context-window width: 75% of the
+// current pane width (25% narrower than the pane), floored at contextFloor so a tiny
+// pane still shows a readable span (D-17 AMENDED). It is computed from r.width on
+// every render rather than held as adjustable state.
 func (r Results) contextWindowWidth() int {
 	w := r.width * contextPctNum / contextPctDen
 	if w < contextFloor {

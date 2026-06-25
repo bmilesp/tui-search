@@ -76,22 +76,22 @@ func TestNoWrapEllipsis(t *testing.T) {
 	}
 }
 
-// TestContextWindowFixed asserts the context window is a FIXED 25% of the pane
-// width (D-17 AMENDED) — NOT user-adjustable — and is floored on a tiny pane so it
-// never collapses below a readable span.
+// TestContextWindowFixed asserts the context window is a FIXED 75% of the pane
+// width — 25% narrower than the pane (D-17 AMENDED) — NOT user-adjustable — and is
+// floored on a tiny pane so it never collapses below a readable span.
 func TestContextWindowFixed(t *testing.T) {
 	r := NewResults(theme.NewStyles(theme.Miami1984()))
 
-	// 25% of an 80-cell pane is 20 cells.
+	// 75% of an 80-cell pane is 60 cells.
 	r.SetWidth(80)
 	if got, want := r.contextWindowWidth(), 80*contextPctNum/contextPctDen; got != want {
-		t.Fatalf("context window should be a fixed 25%% of the pane (%d); got %d", want, got)
+		t.Fatalf("context window should be a fixed 75%% of the pane (%d); got %d", want, got)
 	}
 
-	// 25% of a 200-cell pane is 50 cells — it tracks the pane width, fixed fraction.
+	// 75% of a 200-cell pane is 150 cells — it tracks the pane width, fixed fraction.
 	r.SetWidth(200)
 	if got, want := r.contextWindowWidth(), 200*contextPctNum/contextPctDen; got != want {
-		t.Fatalf("context window should track 25%% of the pane (%d); got %d", want, got)
+		t.Fatalf("context window should track 75%% of the pane (%d); got %d", want, got)
 	}
 
 	// On a tiny pane the fraction would fall below the floor — it clamps up.
