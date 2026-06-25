@@ -427,6 +427,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+
+	// --- Native mouse (D-16): click-to-focus, click-to-reveal-replace, wheel ----
+	// Both delegate to handleMouse, which uses the pure paneAt geometry helper to
+	// map the cell coordinate onto a pane. Mouse input only moves focus / reveals
+	// the replace row / scrolls — it never opens a modal or fires apply (T-05-11).
+	case tea.MouseClickMsg:
+		return m.handleMouse(msg)
+	case tea.MouseWheelMsg:
+		return m.handleMouse(msg)
 	}
 	return m, nil
 }
