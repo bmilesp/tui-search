@@ -218,6 +218,85 @@ func TestToggleBarRendersLabels(t *testing.T) {
 	}
 }
 
+// TestReplaceClosedByDefault verifies a fresh SearchBar has the replace field
+// closed: ReplaceOpen() is false and the View renders no replace row (D-01).
+func TestReplaceClosedByDefault(t *testing.T) {
+	b := newTestSearchBar()
+	if b.ReplaceOpen() {
+		t.Fatalf("fresh SearchBar should have replace closed")
+	}
+	out := b.View(true)
+	if containsStr(out, "replace:") {
+		t.Fatalf("closed replace should not render the replace prompt; got:\n%s", out)
+	}
+}
+
+// TestToggleReplaceOpensAndJoinsFSM verifies ToggleReplace flips ReplaceOpen and,
+// when open, SubReplace becomes reachable via the sub-focus cycle; when closed it
+// is skipped (D-01).
+func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
+	b := newTestSearchBar()
+
+	// Closed: cycling never reaches SubReplace.
+	for i := 0; i < subFocusCount+1; i++ {
+		b.NextSubFocus()
+		if b.SubFocus() == SubReplace {
+			t.Fatalf("SubReplace must be unreachable while replace is closed")
+		}
+	}
+
+	// Open: ToggleReplace turns it on and the field renders.
+	b.ToggleReplace()
+	if !b.ReplaceOpen() {
+		t.Fatalf("ToggleReplace should open the replace field")
+	}
+	out := b.View(true)
+	if !containsStr(out, "replace:") {
+		t.Fatalf("open replace should render the replace prompt; got:\n%s", out)
+	}
+
+	// Cycling from query forward must now visit SubReplace within one full lap.
+	b.setSubFocus(SubQuery)
+	reached := false
+	for i := 0; i < subFocusCount+1; i++ {
+		b.NextSubFocus()
+		if b.SubFocus() == SubReplace {
+			reached = true
+			break
+		}
+	}
+	if !reached {
+		t.Fatalf("SubReplace must be reachable via NextSubFocus while replace is open")
+	}
+}
+
+// TestReplacementNotTrimmed verifies Replacement() returns the field value WITHOUT
+// trimming — leading/trailing whitespace in a replacement is significant.
+func TestReplacementNotTrimmed(t *testing.T) {
+	b := newTestSearchBar()
+	b.ToggleReplace()
+	b.SetReplacement("  spaced  ")
+	if got := b.Replacement(); got != "  spaced  " {
+		t.Fatalf("Replacement() = %q, want %q (no trim)", got, "  spaced  ")
+	}
+}
+
+// TestToggleReplaceCloseResetsSubFocus verifies closing the replace field while it
+// is sub-focused moves the sub-focus back to SubQuery so the FSM never points at a
+// hidden field.
+func TestToggleReplaceCloseResetsSubFocus(t *testing.T) {
+	b := newTestSearchBar()
+	b.ToggleReplace()
+	b.setSubFocus(SubReplace)
+	b.ToggleReplace() // close
+	if b.ReplaceOpen() {
+		t.Fatalf("second ToggleReplace should close the replace field")
+	}
+	if b.SubFocus() != SubQuery {
+		t.Fatalf("closing replace while sub-focused should reset sub-focus to SubQuery; got %v", b.SubFocus())
+	}
+}
+
 func containsStr(haystack, needle string) bool {
 	return len(needle) == 0 || (len(haystack) >= len(needle) && indexOf(haystack, needle) >= 0)
 }
