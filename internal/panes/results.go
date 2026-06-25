@@ -690,35 +690,65 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 		return r.styles.Base.Render(text)
 	}
 
-	// Match row: 2-col indent, then the highlighted line truncated to fit.
-	const indent = "  "
-	avail := bodyWidth - len(indent)
+	// Match row (D-17): a line-number gutter prefix, then ONE line of content,
+	// truncated with an ellipsis and never wrapped. The gutter replaces the old
+	// 2-col indent so every match/diff row reads on a single line with its line
+	// number (UI-SPEC §Spacing: gutter-marker + line-number + 1 cell + line).
+	gutter := r.renderGutter(row.match.LineNumber, selected)
+	gutterCells := gutterWidth + 1 // right-aligned number column + 1 separating cell
+
+	// The effective single-line content width is the pane width minus the gutter,
+	// further clamped to the [ / ] context window when one is set (D-17).
+	avail := bodyWidth - gutterCells
+	if r.contextWidth > 0 && r.contextWidth < avail {
+		avail = r.contextWidth
+	}
 	if avail < 1 {
 		avail = 1
 	}
+
+	// Center the window on the matched span when it would fall past the truncation
+	// point so the [old][new]/highlighted span is always visible (D-17). Returns a
+	// possibly-clipped copy of the line + shifted submatches + a leading-ellipsis
+	// flag; when the match already fits, the line is returned unchanged.
+	line, subs, lead := windowAroundMatch(row.match.Line, row.match.Submatches, avail)
+	wm := row.match
+	wm.Line = line
+	wm.Submatches = subs
+	leadStr := ""
+	contentWidth := avail
+	if lead {
+		// Reserve one cell for the leading ellipsis that marks the left clip.
+		leadStr = r.styles.Banner.Render("…")
+		contentWidth = avail - 1
+		if contentWidth < 1 {
+			contentWidth = 1
+		}
+	}
+
 	// D-09: an excluded match row stays VISIBLE but renders struck + faint via the
 	// injected DiffExcluded style (owned by Plan 05-01, BorderMuted + strikethrough +
 	// faint) — consumed here, never a raw literal (SC-5). It takes precedence over the
 	// selected/diff renders so the excluded state always reads as struck.
 	if !row.included {
-		return r.styles.DiffExcluded.Render(indent + truncateCells(row.match.Line, avail))
+		return gutter + leadStr + r.styles.DiffExcluded.Render(truncateCells(wm.Line, contentWidth))
 	}
 	if selected {
 		// The whole selected row carries the SelectedRow lavender foreground
 		// uniformly (P2-D07) — plain cell-truncated text, no per-span highlight.
-		return r.styles.SelectedRow.Render(indent + truncateCells(row.match.Line, avail))
+		return gutter + leadStr + r.styles.SelectedRow.Render(truncateCells(wm.Line, contentWidth))
 	}
 	// D-07: when a derive replacement is set for this row, the line becomes the
 	// inline [old][new] diff surface; otherwise it falls back to the Phase 2
-	// HighlightLine match render.
+	// HighlightLine match render. Both compose with the windowed single-line content.
 	if len(row.repl) > 0 {
-		return r.styles.Base.Render(indent) + r.renderInlineDiff(row.match, row.repl, avail)
+		return gutter + leadStr + r.renderInlineDiff(wm, row.repl, contentWidth)
 	}
-	line := search.HighlightLine(
-		row.match.Line, row.match.Submatches, avail,
+	line = search.HighlightLine(
+		wm.Line, wm.Submatches, contentWidth,
 		r.styles.MatchHighlight, r.styles.Base,
 	)
-	return r.styles.Base.Render(indent) + line
+	return gutter + leadStr + line
 }
 
 // renderInlineDiff paints one match line as the inline diff (D-07): the unchanged
@@ -792,4 +822,101 @@ func truncateCells(s string, maxCells int) string {
 		runes = runes[:maxCells]
 	}
 	return string(runes)
+}
+
+// gutterWidth is the fixed cell width of the right-aligned line-number column on
+// every match/diff row (D-17). Five digits cover lines up to 99999; larger numbers
+// overflow gracefully (the column just widens for that row, still single-line).
+const gutterWidth = 5
+
+// renderGutter renders the right-aligned line-number column for a match row plus
+// one separating cell (D-17 / UI-SPEC §Spacing). The number is painted through the
+// injected Gutter style (BorderMuted faint) so there is NO raw color (SC-5); a
+// selected row reuses the GutterMatchLine accent so the focused line's number reads
+// stronger. The separating cell is plain so it never inherits the gutter color.
+func (r Results) renderGutter(lineNumber int, selected bool) string {
+	num := fmt.Sprintf("%*d", gutterWidth, lineNumber)
+	style := r.styles.Gutter
+	if selected {
+		style = r.styles.GutterMatchLine
+	}
+	return style.Render(num) + r.styles.Base.Render(" ")
+}
+
+// windowAroundMatch keeps the FIRST matched span visible on a single line (D-17).
+// When the whole line already fits within maxCells it returns the line and its
+// submatches unchanged (lead=false). Otherwise it computes a byte window centered
+// on the first submatch — so a match far past the truncation point is not hidden —
+// and returns the windowed line, the submatches shifted into the window's
+// coordinate space (and clipped to it), and lead=true when the window starts after
+// byte 0 (the caller prepends a leading "…"). Windows snap to UTF-8 rune boundaries
+// so a multibyte rune is never split. Trailing truncation/ellipsis is still applied
+// downstream by the existing ansi-aware render path; this only handles the LEFT clip
+// needed to bring a far-right match into view.
+func windowAroundMatch(line string, subs []search.ByteRange, maxCells int) (string, []search.ByteRange, bool) {
+	if maxCells < 1 {
+		return line, subs, false
+	}
+	// Fast path: the line already fits — no windowing needed (trailing truncation,
+	// if any, is handled by the downstream render).
+	if len([]rune(line)) <= maxCells || len(subs) == 0 {
+		return line, subs, false
+	}
+
+	// Find the first span's start; if it already lies within the first maxCells
+	// runes there is nothing to bring into view — the existing trailing truncation
+	// keeps it visible.
+	firstStart := subs[0].Start
+	if firstStart < 0 {
+		firstStart = 0
+	}
+	if firstStart > len(line) {
+		firstStart = len(line)
+	}
+	startRunes := utf8.RuneCountInString(line[:firstStart])
+	if startRunes < maxCells {
+		return line, subs, false
+	}
+
+	// Center the window on the match: place the span start roughly one-third in so
+	// both leading context and the replacement that follows the span stay visible.
+	lead := maxCells / 3
+	winStartRunes := startRunes - lead
+	if winStartRunes < 0 {
+		winStartRunes = 0
+	}
+
+	// Convert the rune window-start back to a byte offset on a rune boundary.
+	winStartByte := byteOffsetForRune(line, winStartRunes)
+	if winStartByte <= 0 {
+		return line, subs, false
+	}
+
+	windowed := line[winStartByte:]
+	shifted := make([]search.ByteRange, 0, len(subs))
+	for _, sm := range subs {
+		s := sm.Start - winStartByte
+		e := sm.End - winStartByte
+		if e <= 0 {
+			continue // span entirely before the window — dropped
+		}
+		if s < 0 {
+			s = 0
+		}
+		shifted = append(shifted, search.ByteRange{Start: s, End: e})
+	}
+	return windowed, shifted, true
+}
+
+// byteOffsetForRune returns the byte offset of the nth rune in s (clamped to the
+// string length), so a rune-based window start maps to a valid UTF-8 boundary.
+func byteOffsetForRune(s string, n int) int {
+	count := 0
+	for i := range s {
+		if count == n {
+			return i
+		}
+		count++
+	}
+	return len(s)
 }
