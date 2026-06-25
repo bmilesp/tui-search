@@ -1085,12 +1085,27 @@ func (m Model) View() tea.View {
 			leftCol,
 			m.preview.View(m.focus == FocusPreview),
 		)
+
+		// Compose the bottom band FIRST (help bar, plus the optional transient status
+		// notice above it) so its true line count is known, then size the body to fill
+		// exactly the remaining rows (FIX A): the whole frame must equal m.height so the
+		// menu/status bar is ALWAYS visible. relayout already sizes the panes to
+		// BodyHeight (= h - helpBarHeight); when a status notice adds a second bottom row
+		// the body is clamped one row shorter here so nothing overflows off the bottom.
 		bottom := m.helpBar()
 		if m.statusMsg != "" {
 			// Transient save-error / corrupt notice rendered above the help bar in
 			// the AccentCyan warning style (OQ-3; reuses ModalError's accent role).
 			bottom = lipgloss.JoinVertical(lipgloss.Left, m.styles.ModalError.Render(m.statusMsg), bottom)
 		}
+		bottomH := lipgloss.Height(bottom)
+		bodyH := m.height - bottomH
+		if bodyH < 1 {
+			bodyH = 1
+		}
+		// Pin the body to exactly bodyH rows (truncating any free-flow overshoot and
+		// padding a short body) so body + bottom == m.height precisely.
+		body = lipgloss.NewStyle().Height(bodyH).MaxHeight(bodyH).Render(body)
 		content = lipgloss.JoinVertical(lipgloss.Left, body, bottom)
 
 		// Overlay the active modal centered over the composed body when open

@@ -294,7 +294,18 @@ func (b SearchBar) View(focused bool) string {
 		b.toggleBarView(),
 	)
 	rows := lipgloss.JoinVertical(lipgloss.Left, parts...)
-	return paneStyle(b.styles, focused).Width(b.width).Render(rows)
+	// Constrain the rendered pane to EXACTLY its allotted inner height (FIX A): the
+	// stacked labels/inputs can free-flow one row taller than the reserved
+	// searchBarHeight budget, which inflated the left column past BodyHeight and
+	// pushed the menu/status bar off the bottom of the screen. Pinning Height(b.height)
+	// (border already subtracted by the caller via SetHeight) makes the search-bar
+	// region occupy precisely the rows relayout reserved for it — mirroring the
+	// results and preview panes, which already pin their height.
+	style := paneStyle(b.styles, focused).Width(b.width)
+	if b.height > 0 {
+		style = style.Height(b.height)
+	}
+	return style.Render(rows)
 }
 
 // label renders a field label, lavender (FieldLabelActive) when its field is the
