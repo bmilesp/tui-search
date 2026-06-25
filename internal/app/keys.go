@@ -45,6 +45,9 @@ type keyMap struct {
 	// Phase 4 (workspace-persistence) bindings.
 	OpenFolders  key.Binding // f — open the folders modal overlay (WS-01/02/03, D-01)
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
+
+	// Phase 5 (replace-engine) bindings.
+	Replace key.Binding // r — toggle the replace field open/closed (RPL-01, D-01). Bare letter: guarded so it never fires while a text field owns input.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -141,6 +144,10 @@ func newKeyMap() keyMap {
 			key.WithKeys("delete"),
 			key.WithHelp("del", "remove"),
 		),
+		Replace: key.NewBinding(
+			key.WithKeys("r"),
+			key.WithHelp("r", "replace"),
+		),
 	}
 }
 
@@ -153,7 +160,7 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 // in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
 // space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.Replace, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -163,6 +170,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
+		{k.Replace, k.OpenFolders},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

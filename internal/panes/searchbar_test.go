@@ -238,7 +238,7 @@ func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
 	b := newTestSearchBar()
 
 	// Closed: cycling never reaches SubReplace.
-	for i := 0; i < subFocusCount+1; i++ {
+	for i := 0; i < int(subFocusCount)+1; i++ {
 		b.NextSubFocus()
 		if b.SubFocus() == SubReplace {
 			t.Fatalf("SubReplace must be unreachable while replace is closed")
@@ -258,7 +258,7 @@ func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
 	// Cycling from query forward must now visit SubReplace within one full lap.
 	b.setSubFocus(SubQuery)
 	reached := false
-	for i := 0; i < subFocusCount+1; i++ {
+	for i := 0; i < int(subFocusCount)+1; i++ {
 		b.NextSubFocus()
 		if b.SubFocus() == SubReplace {
 			reached = true

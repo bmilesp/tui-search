@@ -31,6 +31,7 @@ const (
 	SubInclude
 	SubExclude
 	SubToggleBar
+	SubReplace    // D-01: only reachable while the replace field is open
 	subFocusCount // sentinel — number of sub-focus positions
 )
 
@@ -53,8 +54,11 @@ type SearchBar struct {
 	query   textinput.Model
 	include textinput.Model
 	exclude textinput.Model
+	replace textinput.Model // D-01: VS Code-style replacement field under the query
 	width   int
 	height  int
+
+	replaceOpen bool // D-01: the replace field is only present/reachable when open
 
 	// Sub-focus FSM + toggle bar state (Plan 02-03).
 	sub          subFocus // which control receives input (P2-D15)
@@ -80,8 +84,10 @@ func NewSearchBar(s theme.Styles) SearchBar {
 		query:   mk("Search…"),
 		include: mk("Include: e.g. *.go src/"),
 		exclude: mk("Exclude: e.g. *_test.go vendor/"),
+		replace: mk("Replace…"),
 		sub:     SubQuery,
 	}
+	b.replace.Prompt = "replace: " // UI-SPEC §Copywriting
 	b.query.Focus()
 	return b
 }
@@ -110,6 +116,23 @@ func (b SearchBar) WholeWord() bool { return b.wholeWord }
 // Regex reports the regex toggle (SRCH-05).
 func (b SearchBar) Regex() bool { return b.regex }
 
+// Replacement returns the replace field's text verbatim. It is deliberately NOT
+// trimmed: leading/trailing whitespace in a replacement is significant (D-01).
+func (b SearchBar) Replacement() string { return b.replace.Value() }
+
+// ReplaceOpen reports whether the replace field is currently shown/reachable (D-01).
+func (b SearchBar) ReplaceOpen() bool { return b.replaceOpen }
+
+// ToggleReplace flips the replace field open/closed (D-01). When opening, the
+// field joins the sub-focus cycle. When closing while it is the sub-focus, the
+// sub-focus falls back to SubQuery so the FSM never points at a hidden field.
+func (b *SearchBar) ToggleReplace() {
+	b.replaceOpen = !b.replaceOpen
+	if !b.replaceOpen && b.sub == SubReplace {
+		b.setSubFocus(SubQuery)
+	}
+}
+
 // ToggleCase flips the case-sensitive toggle (SRCH-03).
 func (b *SearchBar) ToggleCase() { b.caseSensitive = !b.caseSensitive }
 
@@ -119,12 +142,24 @@ func (b *SearchBar) ToggleWord() { b.wholeWord = !b.wholeWord }
 // ToggleRegex flips the regex toggle (SRCH-05).
 func (b *SearchBar) ToggleRegex() { b.regex = !b.regex }
 
-// NextSubFocus advances the sub-focus (query→include→exclude→toggleBar, wrapping)
-// and re-targets the focused textinput (P2-D15).
-func (b *SearchBar) NextSubFocus() { b.setSubFocus(b.sub.next()) }
+// NextSubFocus advances the sub-focus (query→include→exclude→toggleBar→replace,
+// wrapping) and re-targets the focused textinput (P2-D15). SubReplace is skipped
+// while the replace field is closed (D-01).
+func (b *SearchBar) NextSubFocus() { b.setSubFocus(b.skipClosed(b.sub.next(), subFocus.next)) }
 
 // PrevSubFocus reverses the sub-focus (wrapping) and re-targets the textinput.
-func (b *SearchBar) PrevSubFocus() { b.setSubFocus(b.sub.prev()) }
+// SubReplace is skipped while the replace field is closed (D-01).
+func (b *SearchBar) PrevSubFocus() { b.setSubFocus(b.skipClosed(b.sub.prev(), subFocus.prev)) }
+
+// skipClosed steps over SubReplace (in the given direction) while the replace
+// field is closed so the FSM never lands on a hidden field (D-01). When replace is
+// open SubReplace is a normal stop. The step fn keeps the wrap math in one place.
+func (b *SearchBar) skipClosed(f subFocus, step func(subFocus) subFocus) subFocus {
+	if !b.replaceOpen && f == SubReplace {
+		return step(f)
+	}
+	return f
+}
 
 // setSubFocus applies a sub-focus change: Focus() the active textinput and Blur()
 // the others; the toggle bar focuses no textinput.
@@ -133,6 +168,7 @@ func (b *SearchBar) setSubFocus(f subFocus) {
 	b.query.Blur()
 	b.include.Blur()
 	b.exclude.Blur()
+	b.replace.Blur()
 	switch f {
 	case SubQuery:
 		b.query.Focus()
@@ -142,6 +178,8 @@ func (b *SearchBar) setSubFocus(f subFocus) {
 		b.exclude.Focus()
 	case SubToggleBar:
 		// no textinput focused; activeToggle drives ←/→ + space.
+	case SubReplace:
+		b.replace.Focus()
 	}
 }
 
@@ -186,6 +224,8 @@ func (b *SearchBar) Update(msg tea.Msg) tea.Cmd {
 		b.exclude, cmd = b.exclude.Update(msg)
 	case SubToggleBar:
 		// no-op: the toggle bar consumes ←/→/space via the app, not text input.
+	case SubReplace:
+		b.replace, cmd = b.replace.Update(msg)
 	}
 	return cmd
 }
@@ -199,6 +239,10 @@ func (b *SearchBar) SetInclude(v string) { b.include.SetValue(v) }
 // SetExclude sets the exclude-glob field value (test/seam helper).
 func (b *SearchBar) SetExclude(v string) { b.exclude.SetValue(v) }
 
+// SetReplacement sets the replace field value (test/seam helper + in-session
+// restore). Value is stored verbatim — see Replacement() (D-01).
+func (b *SearchBar) SetReplacement(v string) { b.replace.SetValue(v) }
+
 // SetWidth fans the resize width into each textinput (border already subtracted
 // by the caller via computeLayout).
 func (b *SearchBar) SetWidth(w int) {
@@ -210,6 +254,7 @@ func (b *SearchBar) SetWidth(w int) {
 	b.query.SetWidth(inner)
 	b.include.SetWidth(inner)
 	b.exclude.SetWidth(inner)
+	b.replace.SetWidth(inner)
 }
 
 // SetHeight records the allotted height for the search-bar region.
@@ -221,16 +266,27 @@ func (b *SearchBar) SetHeight(h int) { b.height = h }
 // P2-D15) — the sole sub-focus signal — and the toggle bar paints ON toggles
 // cyan+bold (ActiveToggle) and OFF toggles muted+faint (InactiveToggle, P2-D06).
 func (b SearchBar) View(focused bool) string {
-	rows := lipgloss.JoinVertical(
-		lipgloss.Left,
+	parts := []string{
 		b.label("Query", SubQuery),
 		b.query.View(),
+	}
+	// D-01: the replace field sits directly under the query (no blank row between
+	// — VS Code style), and only when replace mode is open. When closed the pane
+	// reflows to its Phase 2 height with no reserved gap.
+	if b.replaceOpen {
+		parts = append(parts,
+			b.label("Replace", SubReplace),
+			b.replace.View(),
+		)
+	}
+	parts = append(parts,
 		b.label("Include", SubInclude),
 		b.include.View(),
 		b.label("Exclude", SubExclude),
 		b.exclude.View(),
 		b.toggleBarView(),
 	)
+	rows := lipgloss.JoinVertical(lipgloss.Left, parts...)
 	return paneStyle(b.styles, focused).Width(b.width).Render(rows)
 }
 
