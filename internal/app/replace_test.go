@@ -73,21 +73,30 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 	return cmd()
 }
 
-// TestRTogglesReplaceField verifies pressing r opens the replace field (D-01 wiring).
-func TestRTogglesReplaceField(t *testing.T) {
+// TestCtrlHTogglesReplaceField verifies Ctrl+H reveals/toggles the replace field
+// (D-01 AMENDED) and that bare `r` is now LITERAL text, never a toggle (D-15). It
+// supersedes the removed TestRTogglesReplaceField (bare-`r` open was removed
+// because it collided with typing `r` into the focused search query).
+func TestCtrlHTogglesReplaceField(t *testing.T) {
 	d := newReplaceDriver(t, nil)
-	// Focus the results pane so r is a command (not literal text in the searchbar).
+	// From the results pane, bare `r` must NOT toggle replace (bare-r removed).
 	d.m.focus = FocusResults
 	if d.m.searchbar.ReplaceOpen() {
 		t.Fatalf("replace should start closed")
 	}
 	d.step(tea.KeyPressMsg{Code: 'r', Text: "r"})
-	if !d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("r should open the replace field")
-	}
-	d.step(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("second r should close the replace field")
+		t.Fatalf("bare r must NOT open the replace field (D-01 amended)")
+	}
+	// Ctrl+H reveals it (and focuses the search bar with the replace field active).
+	d.step(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+	if !d.m.searchbar.ReplaceOpen() {
+		t.Fatalf("Ctrl+H should open the replace field")
+	}
+	// A second Ctrl+H closes it.
+	d.step(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+	if d.m.searchbar.ReplaceOpen() {
+		t.Fatalf("second Ctrl+H should close the replace field")
 	}
 }
 

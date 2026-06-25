@@ -468,28 +468,20 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Toggle the replace field from outside a text field (D-01). Like OpenFolders,
-	// `r` is a bare letter so it is guarded by inTextField — while the search bar is
-	// focused `r` types literally into the active field (a query/glob/replacement
-	// char). When opened with matches present, kick off an initial derive so the
-	// inline diff appears as soon as a replacement is typed.
-	if key.Matches(msg, m.keys.Replace) && !inTextField(m.focus) {
-		m.searchbar.ToggleReplace()
-		m.relayout() // the open/close changes the search-bar region height (D-01)
-		if !m.searchbar.ReplaceOpen() {
-			// Closing replace clears the inline diff so the results return to the
-			// Phase 2 match render and no stale diff lingers.
-			m.results.SetDiff(nil)
-			m.latestEdits = nil
-			return m, nil
-		}
-		if m.results.MatchRowCount() > 0 {
-			return m, m.scheduleDerive()
-		}
-		return m, nil
+	// Reveal/toggle the replace row (D-01 AMENDED). RevealReplace is bound to
+	// `ctrl+h` — a NON-printable chord — so unlike the removed bare-`r` open it is
+	// safe to handle focus-INDEPENDENTLY: it never collides with typing a literal
+	// character into a focused field (D-15). Tab also reaches the replace field once
+	// it is open (SubReplace joins the sub-focus cycle), and a mouse click on the
+	// collapsed row reveals it (D-16) — all three share the revealReplace() seam.
+	if key.Matches(msg, m.keys.RevealReplace) {
+		return m.revealReplace()
 	}
 
-	// Pane-cycle and resize work regardless of focus.
+	// Pane-cycle and resize work regardless of focus. WidenLeft/NarrowLeft are now
+	// bound to `shift+right`/`shift+left` (NON-printable chords) — rebound off the
+	// bare `[`/`]` which D-17 frees for the results context window and which D-15
+	// requires to stay literal text inside a focused field.
 	switch {
 	case key.Matches(msg, m.keys.NextPane):
 		m.focus = m.focus.Next()
@@ -527,6 +519,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.End()
 		case key.Matches(msg, m.keys.ExpandCollapse):
 			m.results.ToggleCollapse()
+		case msg.String() == "]":
+			// D-17: `]` widens the single-line context window (freed from split-resize
+			// by the shift-arrow rebind). Only fires off-input — a focused field would
+			// have captured `]` as literal text before reaching this arm (D-15).
+			m.results.WidenContext()
+		case msg.String() == "[":
+			// D-17: `[` narrows the single-line context window (mirror of `]`).
+			m.results.NarrowContext()
 		case key.Matches(msg, m.keys.ExcludeMatch):
 			// RPL-04 / D-09: toggle the focused match out of (or back into) the
 			// replace batch. Excluded rows stay visible struck+faint; no re-derive is
@@ -714,6 +714,36 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Every other key (incl. Tab for suggestion-accept) goes to the add input.
 	cmd := m.foldersModal.Update(msg)
 	return m, cmd
+}
+
+// revealReplace is the single reveal+focus seam for the replace row (D-01 AMENDED),
+// shared by Ctrl+H (handleKey) and a mouse click on the collapsed row (handleMouse,
+// D-16). It toggles the replace field open/closed and relays out the search-bar
+// region (its height changes by replaceRowHeight). On OPEN it focuses the search
+// bar and sub-focuses the replace field so it is immediately ready for typing
+// (reveal+focus), and kicks an initial derive when matches are present so the
+// inline diff appears as soon as a replacement is typed. On CLOSE it clears the
+// inline diff (back to the Phase 2 match render) — mirroring the removed bare-`r`
+// block's behavior exactly so nothing about the toggle semantics changed, only its
+// trigger.
+func (m Model) revealReplace() (tea.Model, tea.Cmd) {
+	m.searchbar.ToggleReplace()
+	m.relayout()
+	if !m.searchbar.ReplaceOpen() {
+		// Closing replace clears the inline diff so the results return to the Phase 2
+		// match render and no stale diff lingers.
+		m.results.SetDiff(nil)
+		m.latestEdits = nil
+		return m, nil
+	}
+	// Reveal+focus: land focus on the search bar with the replace field active so the
+	// user can type immediately (D-01 amended "revealed/focused by Tab/click/Ctrl+H").
+	m.focus = FocusSearchBar
+	m.searchbar.FocusReplace()
+	if m.results.MatchRowCount() > 0 {
+		return m, m.scheduleDerive()
+	}
+	return m, nil
 }
 
 // openConfirm gathers the included edit set (the Task-2 projection over the latest
