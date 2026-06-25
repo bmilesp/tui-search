@@ -192,6 +192,63 @@ func TestBlockedPatternKeepsSearch(t *testing.T) {
 	}
 }
 
+// TestEmptyReplacementShowsPlainResults verifies D-18: with an existing query and
+// the replace row open but the replacement field EMPTY, the derive produces NO
+// edits (no "delete the match" edits), the results show plain match rows (no diff),
+// and applyFn/latestEdits never carries delete-edits. The inline diff only appears
+// once a non-empty replacement is typed.
+func TestEmptyReplacementShowsPlainResults(t *testing.T) {
+	path := "/x/empty.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+
+	// Open replace over the existing query, replacement left EMPTY.
+	d.m.searchbar.ToggleReplace()
+	d.m.searchbar.SetReplacement("")
+
+	// Run the derive: an empty replacement must short-circuit to an empty PerFile,
+	// never deriving delete-edits over the matches.
+	deriveCmd := d.m.scheduleDerive()
+	dbMsg := runCmd(deriveCmd)
+	offLoop := d.step(dbMsg)
+	batch := runCmd(offLoop)
+	bm, ok := batch.(replace.ReplaceBatchMsg)
+	if !ok {
+		t.Fatalf("derive should still emit a ReplaceBatchMsg; got %T", batch)
+	}
+	if bm.Blocked {
+		t.Fatalf("an empty replacement must not block (search still works)")
+	}
+	if len(bm.PerFile) != 0 {
+		t.Fatalf("an empty replacement must derive NO edits (no delete-edits); got %+v", bm.PerFile)
+	}
+
+	// Deliver the batch: the results must show PLAIN rows (no inline diff), and the
+	// app must hold no edits to apply.
+	d.step(bm)
+	if rowHasRepl(d.m.results) {
+		t.Fatalf("an empty replacement must show plain search rows, not a diff (D-18)")
+	}
+	if len(d.m.latestEdits) != 0 {
+		t.Fatalf("an empty replacement must leave no edits to apply; got %+v", d.m.latestEdits)
+	}
+
+	// Now type a NON-EMPTY replacement: the inline diff appears.
+	d.m.searchbar.SetReplacement("QUX")
+	deriveCmd = d.m.scheduleDerive()
+	dbMsg = runCmd(deriveCmd)
+	offLoop = d.step(dbMsg)
+	batch = runCmd(offLoop)
+	bm, _ = batch.(replace.ReplaceBatchMsg)
+	if len(bm.PerFile) != 1 || len(bm.PerFile[0].Edits) != 1 || bm.PerFile[0].Edits[0].New != "QUX" {
+		t.Fatalf("a non-empty replacement should derive the QUX edit; got %+v", bm.PerFile)
+	}
+	d.step(bm)
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("a non-empty replacement should paint the inline diff (D-18)")
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()

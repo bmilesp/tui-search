@@ -842,8 +842,22 @@ func (m Model) deriveNow(epoch int) tea.Cmd {
 	query := m.searchbar.Query()
 	regexOn := m.searchbar.Regex()
 	caseSensitive := m.searchbar.CaseSensitive()
-	repl := []byte(m.searchbar.Replacement())
+	replStr := m.searchbar.Replacement()
+	repl := []byte(replStr)
 	read := m.readFileFn
+
+	// D-18: an EMPTY replacement is NOT "replace the match with the empty string /
+	// delete it". When the replace row is open but the field is empty, the results
+	// list shows the existing search matches as plain rows (no diff) — the inline
+	// [old][new] diff only appears once a NON-EMPTY replacement is typed. So a blank
+	// replacement derives NO edits: emit an empty PerFile so the ReplaceBatchMsg
+	// handler clears any prior diff (SetDiff(nil)) and apply never produces
+	// delete-edits.
+	if replStr == "" {
+		return func() tea.Msg {
+			return replace.ReplaceBatchMsg{Epoch: epoch, PerFile: nil}
+		}
+	}
 
 	return func() tea.Msg {
 		re, err := replace.CompilePattern(query, regexOn, caseSensitive)
