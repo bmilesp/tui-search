@@ -541,9 +541,13 @@ func computeResultsLayout(innerH int, truncated bool) (headerH, bodyH, bannerH i
 // only the border color (D-08/D-09). The body is virtualized: only the visible
 // row slice is painted (O(viewport)).
 func (r Results) View(focused bool) string {
-	style := paneStyle(r.styles, focused).Width(r.width)
+	// r.width/r.height are INNER content dims (the app subtracted the border in
+	// computeLayout); the bordered box must render at content + border so it fills the
+	// full reserved column and its right border aligns with the search bar above and
+	// the preview beside it (FIX B). paneOuter adds the border back exactly once.
+	style := paneStyle(r.styles, focused).Width(paneOuter(r.width))
 	if r.height > 0 {
-		style = style.Height(r.height)
+		style = style.Height(paneOuter(r.height))
 	}
 
 	var body string

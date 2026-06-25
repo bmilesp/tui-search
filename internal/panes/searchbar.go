@@ -10,9 +10,15 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/theme"
 )
+
+// promptCells is the rendered cell width of a textinput prompt (FIX B). It is
+// ansi-aware so a styled prompt is measured by its visible width, not its byte
+// length.
+func promptCells(prompt string) int { return ansi.StringWidth(prompt) }
 
 // SubFocusPos is the search bar's internal sub-focus FSM (subFocus): which control
 // inside the (single bordered) search-bar pane currently receives input. It wraps
@@ -273,18 +279,34 @@ func (b *SearchBar) SetExclude(v string) { b.exclude.SetValue(v) }
 // restore). Value is stored verbatim — see Replacement() (D-01).
 func (b *SearchBar) SetReplacement(v string) { b.replace.SetValue(v) }
 
+// fieldTextWidth converts the pane inner content width to a textinput text-area
+// width that, once its prompt and the trailing cursor cell are added, renders
+// within the inner area (FIX B): a Bubbles textinput renders prompt + textWidth + 1
+// (cursor) cells, so a field with a longer prompt (e.g. the replace field's
+// "replace: ") must get a correspondingly NARROWER text area or it overflows the
+// pane box past the right border. Floors at 1 so a tiny pane still renders.
+func fieldTextWidth(inner, promptCells int) int {
+	tw := inner - promptCells - 1 // -1 for the trailing cursor cell
+	if tw < 1 {
+		tw = 1
+	}
+	return tw
+}
+
 // SetWidth fans the resize width into each textinput (border already subtracted
-// by the caller via computeLayout).
+// by the caller via computeLayout). Each field's text-area width is sized from the
+// SAME inner budget minus that field's own prompt width, so the longer replace
+// prompt never pushes its field past the pane border (FIX B).
 func (b *SearchBar) SetWidth(w int) {
 	b.width = w
 	inner := w - 2 // leave room for the field label/prompt padding
 	if inner < 1 {
 		inner = 1
 	}
-	b.query.SetWidth(inner)
-	b.include.SetWidth(inner)
-	b.exclude.SetWidth(inner)
-	b.replace.SetWidth(inner)
+	b.query.SetWidth(fieldTextWidth(inner, promptCells(b.query.Prompt)))
+	b.include.SetWidth(fieldTextWidth(inner, promptCells(b.include.Prompt)))
+	b.exclude.SetWidth(fieldTextWidth(inner, promptCells(b.exclude.Prompt)))
+	b.replace.SetWidth(fieldTextWidth(inner, promptCells(b.replace.Prompt)))
 }
 
 // SetHeight records the allotted height for the search-bar region.
@@ -324,9 +346,9 @@ func (b SearchBar) View(focused bool) string {
 	// (border already subtracted by the caller via SetHeight) makes the search-bar
 	// region occupy precisely the rows relayout reserved for it — mirroring the
 	// results and preview panes, which already pin their height.
-	style := paneStyle(b.styles, focused).Width(b.width)
+	style := paneStyle(b.styles, focused).Width(paneOuter(b.width))
 	if b.height > 0 {
-		style = style.Height(b.height)
+		style = style.Height(paneOuter(b.height))
 	}
 	return style.Render(rows)
 }
@@ -364,6 +386,26 @@ func (b SearchBar) toggleCell(label string, on bool) string {
 		return b.styles.ActiveToggle.Render(label)
 	}
 	return b.styles.InactiveToggle.Render(label)
+}
+
+// paneBorderThickness is the cells a rounded pane border adds on each axis (2:
+// left+right / top+bottom). In Lip Gloss v2 a bordered style's .Width(W)/.Height(H)
+// is the TOTAL box size (border-inclusive), so a pane handed an INNER content
+// width/height must render at content + paneBorderThickness to occupy the full
+// reserved column/row (FIX B). The app layer subtracts the border once when it
+// computes the inner dims (computeLayout) — the panes must NOT subtract it again,
+// or every pane renders 2 cells/rows short of its reserved space, leaving a ~2-cell
+// gap between the results right border and the preview left border.
+const paneBorderThickness = 2
+
+// paneOuter converts an inner content extent (the value SetWidth/SetHeight stores)
+// to the Lip Gloss v2 border-inclusive box extent: inner + the border. It floors at
+// the border so a zero/negative inner never produces a malformed box.
+func paneOuter(inner int) int {
+	if inner < 0 {
+		inner = 0
+	}
+	return inner + paneBorderThickness
 }
 
 // paneStyle picks the focused or blurred bordered style from the injected Styles

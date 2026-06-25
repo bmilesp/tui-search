@@ -576,9 +576,13 @@ func blockOpenSGR(s theme.Styles, active bool) string {
 // only the border color (D-08/D-09). State precedence mirrors results.go:
 // errored > degrade-notice(+content) > content > empty.
 func (p Preview) View(focused bool) string {
-	style := paneStyle(p.styles, focused).Width(p.width)
+	// p.width/p.height are INNER content dims (the app subtracted the border in
+	// computeLayout); render the bordered box at content + border so the preview fills
+	// the full reserved right column and its left border meets the results pane with no
+	// ~2-cell gap (FIX B). paneOuter adds the border back exactly once.
+	style := paneStyle(p.styles, focused).Width(paneOuter(p.width))
 	if p.height > 0 {
-		style = style.Height(p.height)
+		style = style.Height(paneOuter(p.height))
 	}
 
 	var body string
