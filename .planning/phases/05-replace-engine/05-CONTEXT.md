@@ -150,7 +150,9 @@ preservation).
   inline `[old][new]` replace-diff rows (D-07), which must compose with the
   single-line+ellipsis treatment rather than wrapping.
   **AMENDED (verification feedback, 2026-06-25):** the context width is **fixed at
-  25% of the results pane width** — it is **NOT user-adjustable**. The match-centered
+  75% of the results pane width** (i.e. **25% narrower than the pane** — the user's
+  intended "25%" meant 25% *less than* pane width, not 25% *of* it) — it is **NOT
+  user-adjustable**. The match-centered
   window still keeps the matched span visible. `[` / `]` are **NOT** bound to context
   width; they **revert to pane-split resize** (the original Phase 2 binding) — undo
   the temporary `shift+left`/`shift+right` rebind from plan 05-05. (Safe per D-15:
