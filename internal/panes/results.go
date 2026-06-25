@@ -333,6 +333,36 @@ func (r *Results) SetDiff(perFile []replace.FileEdits) {
 	}
 }
 
+// HasDiff reports whether any match row currently carries derive-replacement data
+// (i.e. SetDiff painted the inline diff). Used to assert replace-mode render state.
+func (r Results) HasDiff() bool {
+	for _, row := range r.rows {
+		if row.kind == rowMatch && len(row.repl) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchPaths returns the DISTINCT file paths that have at least one match row, in
+// first-seen order. The debounced derive (D-02) reads exactly these files off the
+// Update loop to compute edits.
+func (r Results) MatchPaths() []string {
+	seen := make(map[string]struct{}, len(r.rows))
+	var out []string
+	for _, row := range r.rows {
+		if row.kind != rowMatch {
+			continue
+		}
+		if _, ok := seen[row.path]; ok {
+			continue
+		}
+		seen[row.path] = struct{}{}
+		out = append(out, row.path)
+	}
+	return out
+}
+
 // SelectedMatch returns the match under the cursor, if the cursor is on a match
 // row (Enter-select). It returns ok=false when the cursor is on a file header.
 func (r Results) SelectedMatch() (search.Match, bool) {

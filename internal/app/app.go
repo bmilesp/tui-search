@@ -21,6 +21,7 @@ import (
 
 	"tui-search/internal/panes"
 	"tui-search/internal/preview"
+	"tui-search/internal/replace"
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
 	"tui-search/internal/workspace"
@@ -42,6 +43,12 @@ type (
 	saveOKMsg  struct{}
 	saveErrMsg struct{ err error }
 )
+
+// deriveDebounceMsg is the deferred replace-derive signal armed by scheduleDerive;
+// its epoch is checked against the model's latest replaceEpoch so a stale tick
+// (superseded by a newer replace keystroke) is dropped without recomputing
+// (D-02 / Pitfall 6, mirrors saveDebounceMsg).
+type deriveDebounceMsg struct{ epoch int }
 
 // Focus is the focused-pane state machine. Tab advances it
 // searchbar → results → preview → searchbar; Shift+Tab reverses (SC-2, D-08).
@@ -65,6 +72,11 @@ func (f Focus) Prev() Focus { return (f + focusCount - 1) % focusCount }
 // height. Three labeled textinput fields (6 rows) + the 1-row toggle bar added in
 // Plan 02-03 + the rounded border (2 rows) = 9.
 const searchBarHeight = 9
+
+// replaceRowHeight is the extra outer height the search-bar region needs when the
+// replace field is open: 1 row for its lavender label + 1 row for the textinput
+// (D-01). Added to searchBarHeight in relayout when ReplaceOpen() is true.
+const replaceRowHeight = 2
 
 // Model is the root application model. It owns focus, window dimensions, the
 // search epoch/cancel/stream state, and a spinner; it fans resize events out to
@@ -116,6 +128,15 @@ type Model struct {
 	// startSearchFn). Both save paths — debounced typing (D-10) and immediate
 	// discrete actions (D-11) — funnel through this single writer (PERS-01).
 	saveFn func(dir string, ws workspace.Workspace) error
+
+	// Phase 5 replace-engine slice.
+	replaceEpoch int                 // bumped on every derive; stamps + stale-guards the batch (D-02)
+	latestEdits  []replace.FileEdits // the most recent derive result (consumed by Plan 03 apply)
+
+	// readFileFn is the file-read seam used by the off-loop derive Cmd (defaults to
+	// os.ReadFile). Tests inject an in-memory map so the derive computes against
+	// fixtures with NO disk read and NO rg subprocess (mirrors startSearchFn/saveFn).
+	readFileFn func(path string) ([]byte, error)
 }
 
 // New constructs the root Model with the injected Styles (single source of
@@ -196,6 +217,10 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		corrupt:      corrupt,
 		statusMsg:    status,
 		saveFn:       workspace.Save,
+
+		// Phase 5: the off-loop derive reads files through this seam (default
+		// os.ReadFile); tests override it with an in-memory fixture map.
+		readFileFn: os.ReadFile,
 	}
 }
 
@@ -323,6 +348,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusMsg = "save failed: " + msg.err.Error() // transient notice (OQ-3)
 		return m, nil
 
+	// --- Replace derive messages (epoch-drop guard FIRST, mirrors search) ------
+	case deriveDebounceMsg:
+		if msg.epoch != m.replaceEpoch {
+			return m, nil // a newer replace keystroke superseded this tick — drop (D-02)
+		}
+		return m, m.deriveNow(msg.epoch)
+
+	case replace.ReplaceBatchMsg:
+		if msg.Epoch != m.replaceEpoch {
+			return m, nil // stale debounced derive — drop (Pitfall 6 / T-05-04)
+		}
+		if msg.Blocked {
+			// D-05: the pattern cannot compile in Go RE2 → replace is blocked while
+			// search keeps working. Surface the status copy and leave the diff/preview
+			// untouched (no SetDiff).
+			m.statusMsg = "replace not supported for this pattern — search still works"
+			return m, nil
+		}
+		m.statusMsg = "" // a clean derive clears any prior block notice
+		m.latestEdits = msg.PerFile
+		m.results.SetDiff(msg.PerFile)
+		// D-10: refresh the preview for the selected match so the right pane mirrors
+		// the inline diff context. Only when a match is already selected.
+		if m.hasSelected {
+			return m.selectAndLoad(m.selected)
+		}
+		return m, nil
+
 	case spinner.TickMsg:
 		if !m.inFlight {
 			return m, nil // stopped — ignore stray ticks
@@ -367,6 +420,27 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.OpenFolders) && !inTextField(m.focus) {
 		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
 		m.modalOpen = true
+		return m, nil
+	}
+
+	// Toggle the replace field from outside a text field (D-01). Like OpenFolders,
+	// `r` is a bare letter so it is guarded by inTextField — while the search bar is
+	// focused `r` types literally into the active field (a query/glob/replacement
+	// char). When opened with matches present, kick off an initial derive so the
+	// inline diff appears as soon as a replacement is typed.
+	if key.Matches(msg, m.keys.Replace) && !inTextField(m.focus) {
+		m.searchbar.ToggleReplace()
+		m.relayout() // the open/close changes the search-bar region height (D-01)
+		if !m.searchbar.ReplaceOpen() {
+			// Closing replace clears the inline diff so the results return to the
+			// Phase 2 match render and no stale diff lingers.
+			m.results.SetDiff(nil)
+			m.latestEdits = nil
+			return m, nil
+		}
+		if m.results.MatchRowCount() > 0 {
+			return m, m.scheduleDerive()
+		}
 		return m, nil
 	}
 
@@ -488,6 +562,15 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete
 	// actions are never debounced, only continuous text is.
 	typeCmd := m.searchbar.Update(msg)
+
+	// Typing in the replace field ARMS the debounced derive (D-02): the inline diff
+	// recomputes ~250ms after the last keystroke, epoch-guarded so a stale derive is
+	// dropped. The replace text is not persisted, so no save is armed here.
+	if m.searchbar.SubFocus() == panes.SubReplace {
+		derive := m.scheduleDerive()
+		return m, tea.Batch(typeCmd, derive)
+	}
+
 	save := m.scheduleSave()
 	if onGlobField(m.searchbar.SubFocus()) && m.searchbar.Query() != "" {
 		launch := m.launchSearch()
@@ -565,6 +648,62 @@ func (m *Model) scheduleSave() tea.Cmd {
 	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
 		return saveDebounceMsg{token: tok}
 	})
+}
+
+// scheduleDerive arms a debounced replace derive: it bumps the epoch, captures it,
+// and returns a tea.Tick that fires after the idle window. Only the latest epoch
+// actually recomputes — a newer replace keystroke supersedes an in-flight tick
+// (D-02, mirrors scheduleSave exactly).
+func (m *Model) scheduleDerive() tea.Cmd {
+	m.replaceEpoch++
+	ep := m.replaceEpoch
+	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
+		return deriveDebounceMsg{epoch: ep}
+	})
+}
+
+// deriveNow returns the OFF-LOOP derive Cmd (D-02 / T-05-06): it gathers the
+// distinct match-file paths from the results set, captures the current pattern +
+// replacement state (read in the Update body — pure values), then in the returned
+// closure reads each file via the readFileFn seam, compiles the pattern once, and
+// derives the per-file []udiff.Edit. ALL file reads and the derive run inside the
+// closure, never in Update. A compile error yields a Blocked ReplaceBatchMsg (D-05)
+// rather than an error; otherwise it emits the per-file edits stamped with epoch.
+func (m Model) deriveNow(epoch int) tea.Cmd {
+	paths := m.results.MatchPaths()
+	query := m.searchbar.Query()
+	regexOn := m.searchbar.Regex()
+	caseSensitive := m.searchbar.CaseSensitive()
+	repl := []byte(m.searchbar.Replacement())
+	read := m.readFileFn
+
+	return func() tea.Msg {
+		re, err := replace.CompilePattern(query, regexOn, caseSensitive)
+		if err != nil {
+			// D-05: uncompilable pattern → block replace, keep search working.
+			return replace.ReplaceBatchMsg{Epoch: epoch, Blocked: true, BlockMsg: err.Error()}
+		}
+		// literal=!regexOn: in literal mode the replacement is spliced verbatim (a
+		// literal $ survives); in regex mode re.Expand handles $1/${name} (D-04).
+		literal := !regexOn
+		var perFile []replace.FileEdits
+		for _, path := range paths {
+			b, rerr := read(path)
+			if rerr != nil {
+				continue // unreadable file — skip from the preview batch
+			}
+			edits, derr := replace.DeriveEdits(b, re, repl, literal)
+			if derr != nil || len(edits) == 0 {
+				continue
+			}
+			perFile = append(perFile, replace.FileEdits{
+				Path:  path,
+				Edits: edits,
+				Hash:  replace.Hash(b), // captured for the Plan 03 TOCTOU re-check (D-11)
+			})
+		}
+		return replace.ReplaceBatchMsg{Epoch: epoch, PerFile: perFile}
+	}
 }
 
 // snapshotWorkspace builds a Workspace value from the current model state. It is
@@ -707,9 +846,15 @@ func (m *Model) relayout() {
 	}
 
 	// Left column: search bar on top (fixed-ish), results fills the remainder.
+	// When the replace field is open it adds 2 rows (label + input) under the query
+	// (D-01), so the search-bar region grows and the results region shrinks.
 	leftInner := lay.LeftInnerWidth
-	searchInnerH := searchBarHeight - borderThickness
-	resultsOuterH := lay.BodyHeight - searchBarHeight
+	sbHeight := searchBarHeight
+	if m.searchbar.ReplaceOpen() {
+		sbHeight += replaceRowHeight
+	}
+	searchInnerH := sbHeight - borderThickness
+	resultsOuterH := lay.BodyHeight - sbHeight
 	resultsInnerH := resultsOuterH - borderThickness
 	if resultsInnerH < 1 {
 		resultsInnerH = 1
