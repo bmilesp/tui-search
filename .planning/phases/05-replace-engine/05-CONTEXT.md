@@ -1,0 +1,294 @@
+# Phase 5: Replace Engine - Context
+
+**Gathered:** 2026-06-25
+**Status:** Ready for planning
+
+<domain>
+## Phase Boundary
+
+Safe multi-file find & replace, entirely driven from the existing search results.
+The user types a replacement (a new field under the search bar), sees a live,
+debounced diff rendered **inline in the results list** (VS Code style), toggles
+individual matches or whole files in/out of the batch, triggers a single
+replace-all action that **must be confirmed**, and the engine writes the selected
+replacements atomically while preserving encoding and line endings. The original
+bytes are snapshotted before the write so the **last batch can be undone**. The
+apply path is conflict-aware (TOCTOU) and never overwrites a file that changed on
+disk since the search. Delivers **RPL-01** (single-file replace), **RPL-02**
+(multi-file replace), **RPL-03** (diff preview of all pending replacements),
+**RPL-04** (toggle individual matches/files), **RPL-05** (mandatory confirm),
+**RPL-06** (undo last applied batch), **RPL-07** (atomic write + encoding/EOL
+preservation).
+
+**In scope:**
+- A **replace input field under the search bar** (VS Code style), toggled open
+  with a key; extends the existing `searchbar` pane.
+- **Live, debounced diff** recompute as the replacement is typed (~250ms, mirrors
+  the existing search/save debounce).
+- **Inline per-line diff in the results list**: full line with unchanged code in a
+  muted/dimmed color, the matched span rendered as found-text immediately followed
+  by replacement-text with **no separating space** (highlight colors — old=red,
+  new=green — distinguish them). Files are **collapsible** (show/hide their lines),
+  **expanded by default**.
+- **Match- and file-level exclude** from the batch, a separate affordance from
+  collapse/expand; excluded lines stay visible but struck/dimmed.
+- **Regex capture-group substitution** (`$1`, `${name}`) when the regex toggle is
+  on; literal replacement otherwise.
+- A single **replace-all key → mandatory confirm dialog** (reusing the Phase 4
+  modal pattern) before any write.
+- **Atomic write** per file (`renameio/v2`), preserving each file's encoding and
+  line endings; **in-memory snapshot undo** of the last batch.
+- **TOCTOU guard**: detect files changed since search, skip them, apply the rest,
+  report what was skipped.
+- The right-hand **preview pane shows the selected file in context** with the
+  replacement highlighted (reuses Phase 3 preview).
+
+**NOT in this phase (deferred or other phases):**
+- **Preserve-case replace** (match the case pattern of each occurrence) — **RPL-08**,
+  explicitly v2.
+- **Durable on-disk undo journal** that survives app restarts — **RPL-09**,
+  explicitly v2. This phase's undo is in-memory and session-scoped (lost on quit).
+- **Inline editing** of the previewed file — Phase 6 (PRV-03).
+- **Mouse** click/scroll — Phase 6 (UI-02).
+- **Multi-level undo / redo** — only the single last batch is undoable (RPL-06).
+
+</domain>
+
+<decisions>
+## Implementation Decisions
+
+### Replace Input & Trigger (RPL-01 / RPL-02 / RPL-05)
+- **D-01:** The replacement string lives in a **replace input field rendered under
+  the existing search bar** (VS Code style), toggled open with a key. It extends
+  the `internal/panes/searchbar.go` pane rather than introducing a separate prompt.
+  Rationale: the tool is explicitly modeled on VS Code's search panel, and the
+  searchbar pane already owns query/glob/toggle state.
+- **D-02:** The **diff preview recomputes live as the user types** the replacement,
+  **debounced** (~250ms — Claude's discretion, mirror the existing keystroke/search
+  and autosave debounce). No explicit "preview" keypress required.
+- **D-03:** A single **replace-all key** gathers all currently-toggled-in matches
+  and opens the **mandatory confirm dialog** (RPL-05) before any write. One clear
+  commit point — not per-file apply. The confirm dialog reuses the Phase 4 modal
+  overlay pattern (see canonical refs).
+
+### Regex & Replacement Semantics (RPL-01 / RPL-07)
+- **D-04:** When the **regex toggle is on**, the replacement supports
+  **capture-group substitution** (`$1`, `${name}`). When regex is off, the
+  replacement is a **literal string** (a literal `$` stays a `$`). Capture-group
+  refs are a core VS Code replace capability and high-value for refactors.
+- **D-05:** ripgrep (Rust regex) accepts patterns Go's RE2 cannot compile (e.g.
+  lookahead, backreferences). When the search pattern uses such a feature,
+  **replace is blocked with a clear message** ("this pattern isn't supported for
+  replace") while **search still works**. Never silently produce a match set that
+  differs from what was previewed. Honors "never destroy data silently."
+- **D-06:** Match spans **and** the expanded replacement are **computed once in Go
+  against the file bytes**, and that **same computed result is used for both the
+  diff preview and the on-disk write** — guaranteeing **preview == apply** (the
+  core safety property). The D-05 engine-mismatch guard keeps the Go-recomputed
+  match set consistent with what search found. Do NOT mix ripgrep-reported offsets
+  with Go-expanded replacements.
+
+### Diff Rendering & Match Toggle (RPL-03 / RPL-04)
+- **D-07:** The diff lives **inline in the results list**, not in a separate diff
+  surface. Under each file, every matching line is shown: the **full line with
+  unchanged code in a muted/dimmed color**, and the matched span rendered as
+  **found-text immediately followed by replacement-text with NO space between
+  them**; the highlight colors (old=red, new=green, themed) distinguish them.
+- **D-08:** Each file group is **collapsible** (show/hide its per-line diffs);
+  files are **expanded by default** so the full impact is visible at once.
+- **D-09:** **Exclude is a separate affordance from collapse.** The user can
+  exclude an **individual match** or a **whole file** (all its matches) from the
+  batch; collapse/expand is purely visual. Excluded lines remain **visible but
+  struck/dimmed**. Default state: **all matches included (opt-out)** — you searched
+  for them, toggle out the exceptions.
+- **D-10:** During replace mode the **right-hand preview pane shows the selected
+  file in context**, centered on the match with the replacement highlighted
+  (reuses the Phase 3 preview/viewport + center-on-match). The results list gives
+  the inline summary; the pane gives the full-file picture.
+
+### Apply Safety & Undo (RPL-05 / RPL-06 / RPL-07)
+- **D-11:** **TOCTOU guard** — capture each file's identity (content hash and/or
+  mtime+size) at search/match time; at apply time, re-check. If a file **changed
+  on disk** since the search, **skip only that file** (never overwrite unexpected
+  content), apply the rest, and **clearly report which files were skipped**.
+  Non-destructive per the project constraint.
+- **D-12:** **Undo store = in-memory snapshot.** Before the batch writes, snapshot
+  each target file's **original bytes** in memory (map `path → original bytes`);
+  undo restores them via the same atomic write path. Session-scoped — lost on quit,
+  which is acceptable because the durable cross-restart journal is **RPL-09 (v2)**.
+- **D-13:** **Undo window** — single level (the last applied batch, RPL-06). It
+  stays available through navigation and new searches, is **replaced when the next
+  batch is applied**, and is cleared on quit.
+- **D-14:** **Binary / non-UTF8 files** in the match set are **skipped with a
+  notice** and excluded from the batch automatically (avoids corruption). For the
+  text files that ARE replaced, **encoding and line endings are preserved**
+  (RPL-07): detect per-file EOL (LF/CRLF) and encoding and round-trip them.
+
+### Claude's Discretion
+- Exact debounce interval for live diff (D-02) and the atomic-write plumbing
+  (`renameio/v2`), per CLAUDE.md.
+- Keybindings: open/close the replace field, the replace-all trigger, exclude
+  match/file, collapse/expand file — all themed via injected `Styles` (no raw
+  colors, Phase 1 SC-5).
+- Exact theme roles for the old (red-ish) / new (green-ish) highlight colors and
+  the muted-context color — derived from the active Miami-1984 theme, must follow
+  the theme (never hardcoded).
+- TOCTOU identity mechanism (content hash vs mtime+size vs both) (D-11).
+- Confirm-dialog content/wording (summary of N replacements across M files, skipped
+  files, etc.) — reuse the Phase 4 modal overlay.
+- Status/notice surface for skipped files (TOCTOU, binary) — reuse the existing
+  `statusMsg`/status-line surface from Phase 4.
+- How the diff is computed structurally (`aymanbagabas/go-udiff` is available per
+  CLAUDE.md; the inline per-line render — D-07 — may not need full unified-diff
+  output since match spans are already known from D-06; planner/researcher decide
+  whether go-udiff is used for the render or only the match-span splice is needed).
+
+</decisions>
+
+<canonical_refs>
+## Canonical References
+
+**Downstream agents MUST read these before planning or implementing.**
+
+### Project planning
+- `.planning/ROADMAP.md` §"Phase 5: Replace Engine" — goal: "Safe multi-file find &
+  replace: diff preview, per-match toggle, confirm, atomic write, snapshot undo,
+  TOCTOU guard."
+- `.planning/REQUIREMENTS.md` §"Replace" — **RPL-01** (single-file replace),
+  **RPL-02** (multi-file), **RPL-03** (diff preview of all pending), **RPL-04**
+  (toggle matches/files), **RPL-05** (mandatory confirm), **RPL-06** (undo last
+  batch), **RPL-07** (atomic + encoding/EOL preserved). Deferred: **RPL-08**
+  (preserve-case, v2), **RPL-09** (durable on-disk undo journal, v2).
+- `.planning/PROJECT.md` §"Constraints" — "Multi-file replace must never destroy
+  data silently — preview, confirm, and undo are mandatory, not optional." This is
+  the governing constraint for D-05/D-06/D-11/D-12/D-14.
+
+### Stack & implementation guidance
+- `CLAUDE.md` (repo root) — authoritative replace stack and pitfalls:
+  - §"Find & replace (preview + confirm + undo)" — get matches via `rg --json`,
+    compute the replacement per-file **in memory**, render the diff, write via
+    `renameio/v2` (atomic), snapshot original bytes before the batch for undo,
+    restore on undo. One batch of undo per spec.
+  - §"Diff = `aymanbagabas/go-udiff`" — maintained gopls Myers diff; render the
+    diff with Lip Gloss (green add / red remove).
+  - §"Undo = your own backup-snapshot strategy" — `path → original bytes` map (D-12)
+    or temp backups; `google/renameio/v2` for atomic writes.
+  - §"What NOT to Use" — no `ioutil.WriteFile`/direct overwrite (atomicity), no
+    `sergi/go-diff` for unified diffs, parse `rg --json` not text output.
+  - §"Invoking and streaming ripgrep" — `submatches` byte offsets are how matches
+    are located (relevant to the D-06 Go recompute consistency check).
+
+### Existing code this phase extends
+- `internal/panes/searchbar.go` — owns `Query()`, `Includes()`, `Excludes()`, the
+  case/word/regex toggles, and the sub-focus FSM. D-01's replace field is added
+  here; D-04/D-05 read the regex toggle.
+- `internal/panes/results.go` — the grouped-by-file results list. D-07/D-08/D-09's
+  inline diff render, collapse/expand, and match/file exclude live here.
+- `internal/search/args.go` + the `rg --json` stream — the match source. `submatches`
+  offsets feed the D-06 Go recompute/consistency check; the existing match set is
+  what the diff/replace operates on.
+- `internal/preview/` + the Phase 3 preview pane — `selectAndLoad` open seam,
+  viewport, center-on-match, themed match highlighting. D-10 reuses these to show
+  the selected file with the replacement in context. See
+  `.planning/phases/03-preview-pane/03-CONTEXT.md` (D-03/D-04 match highlighting,
+  D-08 binary→plaintext fallback — relevant to D-14).
+- `internal/app/app.go` — root model: focus FSM, the modal-overlay capture pattern
+  (`modalOpen`/`handleModalKey`), debounced save (`tea.Tick`), `statusMsg` surface.
+  The replace-mode state, the replace-all → confirm dialog (D-03), the apply
+  `tea.Cmd`, and the undo command are wired here. The Phase 4 **folders modal is
+  the reusable dialog precedent** the confirm dialog (RPL-05) reuses (see
+  `.planning/phases/04-workspace-persistence/04-CONTEXT.md` D-01).
+- `internal/theme/theme.go` / `styles.go` — `Miami1984()` + injected `Styles`; the
+  old/new/muted diff colors and excluded-line styling are added as themed roles
+  here (no raw colors — Phase 1 SC-5).
+
+No external ADRs or design specs exist — requirements and UX are fully captured in
+the decisions above and the canonical refs.
+
+</canonical_refs>
+
+<code_context>
+## Existing Code Insights
+
+### Reusable Assets
+- **`searchbar` pane** — already owns the query/glob/toggle state and a sub-focus
+  FSM; the replace field (D-01) and regex-mode read (D-04) extend it rather than
+  add a parallel input owner.
+- **`results` pane (grouped-by-file)** — the existing grouped list is exactly the
+  surface the inline diff (D-07), collapse (D-08), and exclude (D-09) attach to.
+- **Phase 3 preview pane** — `selectAndLoad`, viewport, center-on-match, themed
+  match highlight; D-10 shows the selected file with the replacement in context
+  through the same seam.
+- **Phase 4 folders modal** — the deliberately-reusable centered-overlay dialog
+  pattern (`modalOpen`/`handleModalKey`, `lipgloss.Place`); the RPL-05 confirm
+  dialog reuses it.
+- **`renameio/v2`** — already a direct dependency (added in Phase 4 for workspace
+  saves); the atomic-write path is established (`internal/workspace/store.go`) and
+  can inform the replace writer.
+
+### Established Patterns
+- **`tea.Cmd` I/O discipline** (Phases 2-4) — file reads, the apply writes, and the
+  debounced diff recompute (D-02) must run in `tea.Cmd`s, never in `Update`.
+- **Debounce / epoch guard** (Phase 2 search streaming, Phase 4 autosave) — the
+  live-diff debounce (D-02) mirrors the existing keystroke debounce; an epoch guard
+  drops stale diff recomputes when the replacement keeps changing.
+- **Atomic, never-destroy-silently** (project constraint) — `renameio/v2` writes
+  (D-?/RPL-07), in-memory snapshot undo (D-12), TOCTOU skip (D-11), `.bak`-style
+  preservation precedent from Phase 4 (D-09 there).
+- **No raw colors in panes** (Phase 1 SC-5) — all diff/exclude styling via injected
+  `Styles`.
+
+### Integration Points
+- **Replace field → diff recompute** — typing in the replace field (D-01) fires a
+  debounced `tea.Cmd` (D-02) that recomputes match spans + replacement in Go (D-06)
+  and updates the results-list inline diff (D-07).
+- **Replace-all key → confirm → apply** — gathers toggled-in matches (D-09), opens
+  the confirm modal (D-03/RPL-05), then runs the apply `tea.Cmd`: snapshot original
+  bytes (D-12), TOCTOU re-check + skip (D-11), atomic per-file write preserving
+  EOL/encoding (D-14/RPL-07), report skipped files via `statusMsg`.
+- **Undo** — a command that restores the in-memory snapshot (D-12) through the
+  atomic write path; available until the next apply or quit (D-13).
+- **Binary/non-UTF8 filtering** — files that aren't safely text are excluded from
+  the batch with a notice (D-14), reusing the Phase 3 binary-detection precedent.
+
+</code_context>
+
+<specifics>
+## Specific Ideas
+
+- The user is explicit that the diff should match **VS Code's in-results model**:
+  the results list itself becomes the diff surface — under each file name, each
+  matching line is listed with the change shown inline on that line, and each file
+  is collapsible to show/hide its line diffs.
+- On the inline line render specifically: show the **surrounding line context in a
+  muted color**, and place the **old and new text directly adjacent with no space**
+  between them — the user judged that the two highlight colors distinguish old vs
+  new clearly enough, and a gap would be more confusing than helpful.
+- The user wants the common case ("replace everything I found") to be frictionless:
+  all matches included by default, toggle out the exceptions (D-09).
+
+</specifics>
+
+<deferred>
+## Deferred Ideas
+
+- **Preserve-case replace (RPL-08)** — matching the case pattern of each replaced
+  occurrence. Explicitly v2 per REQUIREMENTS.md.
+- **Durable on-disk undo journal (RPL-09)** — undo that survives app restarts.
+  Explicitly v2; this phase ships in-memory session-scoped undo (D-12). The
+  temp-backup-files storage option discussed is the natural stepping stone if/when
+  RPL-09 is built.
+- **Multi-level undo / redo** — only the single last batch is undoable this phase
+  (RPL-06 / D-13). A multi-entry undo stack was not requested.
+- **Per-file or re-confirm-on-conflict apply** — the discussed alternatives to the
+  chosen TOCTOU "skip-and-report" (D-11) and single replace-all commit (D-03). Not
+  pursued for v1; could return if users want finer-grained apply control.
+
+None of these are scope for Phase 5.
+
+</deferred>
+
+---
+
+*Phase: 5-replace-engine*
+*Context gathered: 2026-06-25*
