@@ -37,7 +37,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **RPL-01**: User can find & replace within a single file
 - [x] **RPL-02**: User can find & replace across multiple files
-- [ ] **RPL-03**: User sees a diff preview of all pending replacements before applying
+- [x] **RPL-03**: User sees a diff preview of all pending replacements before applying
 - [ ] **RPL-04**: User can toggle individual matches/files in or out of the replace batch
 - [ ] **RPL-05**: User must confirm before any replacement is written to disk
 - [ ] **RPL-06**: User can undo the last applied replace batch, restoring original file contents
@@ -116,7 +116,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PERS-03 | Phase 4 | Complete |
 | RPL-01 | Phase 5 | Complete |
 | RPL-02 | Phase 5 | Complete |
-| RPL-03 | Phase 5 | Pending |
+| RPL-03 | Phase 5 | Complete |
 | RPL-04 | Phase 5 | Pending |
 | RPL-05 | Phase 5 | Pending |
 | RPL-06 | Phase 5 | Pending |

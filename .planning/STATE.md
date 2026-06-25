@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 5 UI-SPEC approved
-last_updated: "2026-06-25T17:04:09.660Z"
+last_updated: "2026-06-25T17:18:04.308Z"
 last_activity: 2026-06-25
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 17
-  completed_plans: 14
+  completed_plans: 15
   percent: 57
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-06-19)
 ## Current Position
 
 Phase: 05 (replace-engine) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-06-25
 
-Progress: [████████░░] 82%
+Progress: [█████████░] 88%
 
 ## Performance Metrics
 
@@ -65,6 +65,7 @@ Progress: [████████░░] 82%
 | Phase 04 P02 | 7m | 2 tasks | 7 files |
 | Phase 04 P03 | 6m | 2 tasks | 6 files |
 | Phase 05 P01 | 4min | 2 tasks | 7 files |
+| Phase 05 P02 | 14min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,7 @@ Recent decisions affecting current work:
 - [Phase 04]: [04-01]: workspace persistence foundation — single atomic Save (renameio), strict Load with corrupt->non-clobbering .bak + Default()/corrupt=true (D-09), empty-Folders default (D-04), single-entry LastSearch mapping 1:1 to SearchOpts (D-05/D-06), ReValidate flags missing folders never prunes (D-08); file at <dir>/workspaces/default.toml for Phase 7 forward-compat.
 - [Phase ?]: [04-02]: First modal overlay (lipgloss.Place) + capture FSM (handleModalKey before pane-cycle); one atomic saveFn reached by 250ms tea.Tick debounce for typing (D-10) + immediate calls for folder add/remove & toggles (D-11); ctrl+c flushes via tea.Sequence(saveNow,Quit); empty folders short-circuit before rg (D-04); full-path textinput suggestions (Pitfall 2).
 - [Phase ?]: [04-03]: Restore-on-launch closes the workspace round-trip — main.go Load before tea.NewProgram, app.New(s,ws,dir,corrupt) seeds paths from ws.Folders (CWD default removed both sites, D-04), restores searchbar (D-06), seeds modal via ReValidate (D-08), surfaces corrupt notice (D-09); Init auto-runs iff folders+query (D-07). PERS-02/03 complete.
+- [Phase ?]: [05-02]: First runnable replace slice — r opens a VS Code-style replace field (SubReplace in the sub-focus FSM, skipped when closed); typing fires a debounced epoch-guarded derive run OFF the Update loop (deriveNow, readFileFn seam); results list becomes the inline [old][new] zero-gap diff (SetDiff positional reconciliation, DiffOldSpan/DiffNewSpan) and the preview re-centers via selectAndLoad (D-10). Uncompilable pattern blocks replace with the D-05 status while search stays intact. NO disk writes.
 
 ### Pending Todos
 
@@ -115,6 +117,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-06-25T17:04:09.654Z
+Last session: 2026-06-25T17:17:58.195Z
 Stopped at: Phase 5 UI-SPEC approved
 Resume file: None
