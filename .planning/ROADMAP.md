@@ -161,7 +161,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 05-01-PLAN.md — pure replace engine (DeriveEdits per-line + Expand, D-05 compile-gate, preview==apply edits, sha256 identity, typed contract) + DiffOld/DiffNew theme anchors; Wave-0 RED tests
+- [x] 05-01-PLAN.md — pure replace engine (DeriveEdits per-line + Expand, D-05 compile-gate, preview==apply edits, sha256 identity, typed contract) + DiffOld/DiffNew theme anchors; Wave-0 RED tests
 
 **Wave 2** *(blocked on 05-01)*
 
@@ -228,6 +228,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
 | 3. Preview Pane | 3/3 | Complete   | 2026-06-22 |
 | 4. Workspace Persistence | 3/3 | Complete   | 2026-06-24 |
-| 5. Replace Engine | 0/4 | Not started | - |
+| 5. Replace Engine | 1/4 | In Progress|  |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |
 | 7. Theming Extensions + Named Workspaces | 0/3 | Not started | - |
