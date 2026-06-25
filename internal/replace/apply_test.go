@@ -3,7 +3,6 @@ package replace
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 
 	udiff "github.com/aymanbagabas/go-udiff"
