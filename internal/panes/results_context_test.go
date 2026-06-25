@@ -76,31 +76,28 @@ func TestNoWrapEllipsis(t *testing.T) {
 	}
 }
 
-// TestContextWindow asserts WidenContext grows and NarrowContext shrinks the
-// visible content, clamped to a floor.
-func TestContextWindow(t *testing.T) {
+// TestContextWindowFixed asserts the context window is a FIXED 25% of the pane
+// width (D-17 AMENDED) — NOT user-adjustable — and is floored on a tiny pane so it
+// never collapses below a readable span.
+func TestContextWindowFixed(t *testing.T) {
 	r := NewResults(theme.NewStyles(theme.Miami1984()))
+
+	// 25% of an 80-cell pane is 20 cells.
 	r.SetWidth(80)
-
-	if r.ContextWidth() != 0 {
-		t.Fatalf("context width should default to 0 (full pane); got %d", r.ContextWidth())
-	}
-	r.NarrowContext()
-	narrowed := r.ContextWidth()
-	if narrowed == 0 || narrowed >= 80 {
-		t.Fatalf("NarrowContext should set an explicit width below the full pane; got %d", narrowed)
-	}
-	r.WidenContext()
-	if r.ContextWidth() <= narrowed {
-		t.Fatalf("WidenContext should grow the window above %d; got %d", narrowed, r.ContextWidth())
+	if got, want := r.contextWindowWidth(), 80*contextPctNum/contextPctDen; got != want {
+		t.Fatalf("context window should be a fixed 25%% of the pane (%d); got %d", want, got)
 	}
 
-	// Floor: many narrows clamp, never collapsing to <= 0.
-	for i := 0; i < 50; i++ {
-		r.NarrowContext()
+	// 25% of a 200-cell pane is 50 cells — it tracks the pane width, fixed fraction.
+	r.SetWidth(200)
+	if got, want := r.contextWindowWidth(), 200*contextPctNum/contextPctDen; got != want {
+		t.Fatalf("context window should track 25%% of the pane (%d); got %d", want, got)
 	}
-	if r.ContextWidth() < contextFloor {
-		t.Fatalf("NarrowContext should clamp at the floor %d; got %d", contextFloor, r.ContextWidth())
+
+	// On a tiny pane the fraction would fall below the floor — it clamps up.
+	r.SetWidth(4)
+	if got := r.contextWindowWidth(); got < contextFloor {
+		t.Fatalf("context window should clamp at the floor %d on a tiny pane; got %d", contextFloor, got)
 	}
 }
 
@@ -110,12 +107,15 @@ func TestContextWindow(t *testing.T) {
 // the left).
 func TestMatchStaysVisible(t *testing.T) {
 	path := "/tmp/far.go"
-	// A long prefix of filler, then the match "NEEDLE" far past the pane width.
+	// A long prefix of filler, then the match "NEEDLE" far past the pane width. The
+	// pane is wide enough that its FIXED 25% context window (D-17 AMENDED) can hold
+	// the matched span + its replacement; the assertion is that the match-centered
+	// window keeps that span visible even though it begins far past the pane width.
 	prefix := strings.Repeat("x", 200)
 	line := prefix + "NEEDLE" + strings.Repeat("y", 50)
 	start := len(prefix)
 	m := search.Match{Path: path, LineNumber: 7, Line: line, Submatches: []search.ByteRange{{Start: start, End: start + 6}}}
-	r := ctxResults(t, 40, path, []search.Match{m})
+	r := ctxResults(t, 120, path, []search.Match{m})
 
 	// Plain (highlight) row: the matched span must survive the window.
 	out := renderRowAt(&r, 1)

@@ -75,9 +75,9 @@ func TestInputCaptures(t *testing.T) {
 }
 
 // TestHotkeysOnlyOffInput asserts that with the RESULTS pane focused, x toggles
-// ExcludeMatch, X toggles ExcludeFile, and [/] drive the results context window
-// (Task 3 surface) — NOT split resize; while with the search bar focused those
-// same keys are literal text.
+// ExcludeMatch and [/] drive the pane-split resize (their restored Phase 2 role,
+// D-17 AMENDED) — NOT a results context window; while with the search bar focused
+// those same keys are literal text (asserted by TestInputCaptures).
 func TestHotkeysOnlyOffInput(t *testing.T) {
 	m := newRoutingModel(t)
 	seedOneMatch(&m, "/x/a.go", "alpha")
@@ -91,20 +91,16 @@ func TestHotkeysOnlyOffInput(t *testing.T) {
 		t.Fatalf("x on the results pane should toggle ExcludeMatch (included %d unchanged)", startInc)
 	}
 
-	// [/] drive the results context window, never the split.
+	// [/] resize the pane split (restored Phase 2 binding, D-17 AMENDED).
 	startLeftPct := m.leftPct
-	startCtx := m.results.ContextWidth()
 	m = stepKey(m, tea.KeyPressMsg{Code: '[', Text: "["})
-	if m.leftPct != startLeftPct {
-		t.Fatalf("[ on the results pane must NOT resize the split (D-17 frees it)")
+	if m.leftPct >= startLeftPct {
+		t.Fatalf("[ on the results pane should NARROW the left split (D-17 reverted to split-resize): %d→%d", startLeftPct, m.leftPct)
 	}
-	if m.results.ContextWidth() == startCtx {
-		t.Fatalf("[ on the results pane should narrow the context window")
-	}
-	startCtx = m.results.ContextWidth()
+	narrowed := m.leftPct
 	m = stepKey(m, tea.KeyPressMsg{Code: ']', Text: "]"})
-	if m.results.ContextWidth() == startCtx {
-		t.Fatalf("] on the results pane should widen the context window")
+	if m.leftPct <= narrowed {
+		t.Fatalf("] on the results pane should WIDEN the left split: %d→%d", narrowed, m.leftPct)
 	}
 }
 

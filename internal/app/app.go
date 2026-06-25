@@ -487,10 +487,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.revealReplace()
 	}
 
-	// Pane-cycle and resize work regardless of focus. WidenLeft/NarrowLeft are now
-	// bound to `shift+right`/`shift+left` (NON-printable chords) — rebound off the
-	// bare `[`/`]` which D-17 frees for the results context window and which D-15
-	// requires to stay literal text inside a focused field.
+	// Pane-cycle works regardless of focus (Tab/Shift+Tab are non-printable chords).
+	// WidenLeft/NarrowLeft are bound to `]`/`[` — their original Phase 2 split-resize
+	// role, restored by D-17 AMENDED. Because `[`/`]` are PRINTABLE they must fire
+	// ONLY when a non-input pane owns input (D-15): a focused text field captures them
+	// as literal text in handleSearchBarKey before this point would matter, but they
+	// are gated here on !inTextField for defensiveness and to keep the routing rule
+	// explicit.
 	switch {
 	case key.Matches(msg, m.keys.NextPane):
 		m.focus = m.focus.Next()
@@ -498,11 +501,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.PrevPane):
 		m.focus = m.focus.Prev()
 		return m, nil
-	case key.Matches(msg, m.keys.WidenLeft):
+	case key.Matches(msg, m.keys.WidenLeft) && !inTextField(m.focus):
 		m.leftPct = clampLeftPct(m.leftPct + splitStep)
 		m.relayout()
 		return m, nil
-	case key.Matches(msg, m.keys.NarrowLeft):
+	case key.Matches(msg, m.keys.NarrowLeft) && !inTextField(m.focus):
 		m.leftPct = clampLeftPct(m.leftPct - splitStep)
 		m.relayout()
 		return m, nil
@@ -528,14 +531,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.End()
 		case key.Matches(msg, m.keys.ExpandCollapse):
 			m.results.ToggleCollapse()
-		case msg.String() == "]":
-			// D-17: `]` widens the single-line context window (freed from split-resize
-			// by the shift-arrow rebind). Only fires off-input — a focused field would
-			// have captured `]` as literal text before reaching this arm (D-15).
-			m.results.WidenContext()
-		case msg.String() == "[":
-			// D-17: `[` narrows the single-line context window (mirror of `]`).
-			m.results.NarrowContext()
 		case key.Matches(msg, m.keys.ExcludeMatch):
 			// RPL-04 / D-09: toggle the focused match out of (or back into) the
 			// replace batch. Excluded rows stay visible struck+faint; no re-derive is

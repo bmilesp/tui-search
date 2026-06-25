@@ -10,11 +10,15 @@ import "charm.land/bubbles/v2/key"
 // Bindings (UI-SPEC §Interaction Contract):
 //   - NextPane       : Tab        — cycle focus searchbar → results → preview
 //   - PrevPane       : Shift+Tab  — cycle focus in reverse
-//   - WidenLeft      : Shift+→    — grow the left column +5% (clamped 20–60%, D-02).
-//     Rebound off `]` (was D-02) so `]` is free for the
-//     D-17 results context window and stays literal text
-//     in a focused field (D-15).
-//   - NarrowLeft     : Shift+←    — shrink the left column −5% (rebound off `[`, D-17).
+//   - WidenLeft      : ]          — grow the left column +5% (clamped 20–60%, D-02).
+//     D-17 AMENDED reverted the temporary shift-arrow
+//     rebind: `[`/`]` are the split-resize keys again (their
+//     original Phase 2 role). Safe per D-15 — they fire ONLY
+//     when a non-input pane is focused, so they stay literal
+//     text inside a focused field. The results context window
+//     is now FIXED at 25% of the pane width and is NOT key-
+//     adjustable, so `[`/`]` no longer drive it.
+//   - NarrowLeft     : [          — shrink the left column −5% (D-02; D-17 reverted off shift+left).
 //   - Quit           : q / Ctrl+C — exit cleanly (q only when NOT typing — P2-D19)
 //   - Submit         : Enter      — run the search across the workspace (P2-D10)
 //   - MoveDown/Up    : down,j / up,k — move the results cursor (P2-D17)
@@ -71,12 +75,12 @@ func newKeyMap() keyMap {
 			key.WithHelp("shift+tab", "focus prev"),
 		),
 		WidenLeft: key.NewBinding(
-			key.WithKeys("shift+right"),
-			key.WithHelp("⇧→", "wider"),
+			key.WithKeys("]"),
+			key.WithHelp("]", "wider"),
 		),
 		NarrowLeft: key.NewBinding(
-			key.WithKeys("shift+left"),
-			key.WithHelp("⇧←", "narrower"),
+			key.WithKeys("["),
+			key.WithHelp("[", "narrower"),
 		),
 		Quit: key.NewBinding(
 			key.WithKeys("q", "ctrl+c"),

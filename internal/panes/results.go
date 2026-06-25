@@ -80,14 +80,6 @@ type Results struct {
 	files       int // running/total file count for the header
 	matchCount  int // number of rowMatch rows held (maintained O(1) alongside rows)
 	spinnerView string
-
-	// contextWidth is the D-17 single-line context window: the maximum number of
-	// cells of line content shown after the line-number gutter. 0 means "use the
-	// full pane width" (the default); [ / ] (NarrowContext/WidenContext) set an
-	// explicit clamped width so long lines can be inspected without wrapping. The
-	// matched span is always kept visible (renderRow centers the window on it when
-	// truncation would otherwise hide it).
-	contextWidth int
 }
 
 // NewResults builds the results model from the injected Styles.
@@ -132,47 +124,26 @@ func (r Results) IncludedCount() int {
 	return n
 }
 
-// contextStep is the ± cell increment WidenContext/NarrowContext apply to the
-// single-line context window (D-17, Claude's discretion).
-const contextStep = 8
+// contextPctNum / contextPctDen express the FIXED context-window width as a
+// fraction of the results pane width: 25% (D-17 AMENDED). The window is NOT
+// user-adjustable — the `[`/`]` keys reverted to pane-split resize (their original
+// Phase 2 role) and no longer touch this. The match-centered windowing stays; only
+// the width is now this constant fraction of the pane.
+const (
+	contextPctNum = 1
+	contextPctDen = 4
+)
 
-// contextFloor is the minimum context-window width (cells) NarrowContext clamps to
-// so the window never collapses below a readable span (D-17).
+// contextFloor is the minimum context-window width (cells) so the window never
+// collapses below a readable span on a very narrow pane (D-17).
 const contextFloor = 8
 
-// ContextWidth reports the current single-line context-window width in cells; 0
-// means "full pane width" (the default before any [ / ] press). Test/affordance
-// accessor for the D-17 window.
-func (r Results) ContextWidth() int { return r.contextWidth }
-
-// WidenContext grows the single-line context window by contextStep cells (D-17,
-// the `]` key while results/preview is focused). From the default (0 = full width)
-// the first widen seeds an explicit width from the current pane so subsequent
-// presses step from a known base.
-func (r *Results) WidenContext() {
-	if r.contextWidth == 0 {
-		r.contextWidth = r.effectiveDefaultWidth()
-	}
-	r.contextWidth += contextStep
-}
-
-// NarrowContext shrinks the single-line context window by contextStep cells,
-// clamped to contextFloor (D-17, the `[` key while results/preview is focused).
-func (r *Results) NarrowContext() {
-	if r.contextWidth == 0 {
-		r.contextWidth = r.effectiveDefaultWidth()
-	}
-	r.contextWidth -= contextStep
-	if r.contextWidth < contextFloor {
-		r.contextWidth = contextFloor
-	}
-}
-
-// effectiveDefaultWidth is the pane's current full content width used to seed the
-// context window on the first [ / ] press (so a narrow steps DOWN from full, a
-// widen steps UP from full). Floors at contextFloor for a tiny pane.
-func (r Results) effectiveDefaultWidth() int {
-	w := r.width
+// contextWindowWidth returns the FIXED single-line context-window width: 25% of the
+// current pane width, floored at contextFloor so a tiny pane still shows a readable
+// span (D-17 AMENDED). It is computed from r.width on every render rather than held
+// as adjustable state.
+func (r Results) contextWindowWidth() int {
+	w := r.width * contextPctNum / contextPctDen
 	if w < contextFloor {
 		w = contextFloor
 	}
@@ -698,10 +669,12 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 	gutterCells := gutterWidth + 1 // right-aligned number column + 1 separating cell
 
 	// The effective single-line content width is the pane width minus the gutter,
-	// further clamped to the [ / ] context window when one is set (D-17).
+	// clamped to the FIXED 25%-of-pane context window (D-17 AMENDED — not
+	// user-adjustable). The window keeps the matched span visible via
+	// windowAroundMatch below.
 	avail := bodyWidth - gutterCells
-	if r.contextWidth > 0 && r.contextWidth < avail {
-		avail = r.contextWidth
+	if cw := r.contextWindowWidth(); cw < avail {
+		avail = cw
 	}
 	if avail < 1 {
 		avail = 1
@@ -880,7 +853,25 @@ func windowAroundMatch(line string, subs []search.ByteRange, maxCells int) (stri
 
 	// Center the window on the match: place the span start roughly one-third in so
 	// both leading context and the replacement that follows the span stay visible.
+	// On a tight (fixed-25%) window the matched span itself must still fit, so the
+	// lead is capped to leave room for the full first span (plus one cell the
+	// downstream trailing-ellipsis truncation may consume) — otherwise a wide match
+	// would be clipped on the right and hidden (D-17 "keep the matched span visible").
 	lead := maxCells / 3
+	endRunes := utf8.RuneCountInString(line[:clampByte(line, subs[0].End)])
+	spanRunes := endRunes - startRunes
+	if spanRunes < 0 {
+		spanRunes = 0
+	}
+	// Reserve two cells: one for the leading "…" the caller prepends when lead>0,
+	// one for the trailing "…" the downstream ansi truncation may add — so the full
+	// matched span survives both clips on a tight window.
+	if maxLead := maxCells - spanRunes - 2; lead > maxLead {
+		lead = maxLead
+	}
+	if lead < 0 {
+		lead = 0
+	}
 	winStartRunes := startRunes - lead
 	if winStartRunes < 0 {
 		winStartRunes = 0
@@ -906,6 +897,18 @@ func windowAroundMatch(line string, subs []search.ByteRange, maxCells int) (stri
 		shifted = append(shifted, search.ByteRange{Start: s, End: e})
 	}
 	return windowed, shifted, true
+}
+
+// clampByte clamps a byte offset into [0, len(s)] so a span end past the line end
+// (defensive) never slices out of range when measuring its rune width.
+func clampByte(s string, off int) int {
+	if off < 0 {
+		return 0
+	}
+	if off > len(s) {
+		return len(s)
+	}
+	return off
 }
 
 // byteOffsetForRune returns the byte offset of the nth rune in s (clamped to the
