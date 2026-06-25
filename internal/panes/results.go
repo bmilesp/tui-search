@@ -655,10 +655,20 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 			caret = "▸ "
 		}
 		text := caret + row.path
+		// D-19: file-group headers get a lighter themed BACKGROUND (FileHeader) so they
+		// read as a distinct band above their per-line rows. The label is cell-truncated
+		// to the pane width and the style fills the row to that width so the surface tone
+		// spans the whole header line (a selected header keeps the lavender SelectedRow
+		// foreground over the same surface so focus still reads).
+		style := r.styles.FileHeader
 		if selected {
-			return r.styles.SelectedRow.Render(text)
+			style = r.styles.FileHeaderSelected
 		}
-		return r.styles.Base.Render(text)
+		if bodyWidth > 0 {
+			text = truncateCells(text, bodyWidth)
+			style = style.Width(bodyWidth)
+		}
+		return style.Render(text)
 	}
 
 	// Match row (D-17): a line-number gutter prefix, then ONE line of content,

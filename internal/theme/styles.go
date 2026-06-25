@@ -51,6 +51,15 @@ type Styles struct {
 	DiffOldSpan  lipgloss.Style // found/removed span in the inline diff: DiffOld fg (D-07)
 	DiffNewSpan  lipgloss.Style // replacement/added span in the inline diff: DiffNew fg (D-07)
 	DiffExcluded lipgloss.Style // excluded match/file: BorderMuted fg + strikethrough + faint (D-09)
+
+	// FileHeader is the lighter-backgrounded file path/name header row (D-19): it
+	// separates file groups from their per-line rows by painting the header on a
+	// muted surface tone lighter than the charcoal row background. It reuses the
+	// existing BorderMuted anchor as a BACKGROUND (NO new raw hex — SC-5).
+	// FileHeaderSelected is the same surface with the lavender accent foreground so a
+	// focused/selected header still reads while keeping the D-19 band.
+	FileHeader         lipgloss.Style
+	FileHeaderSelected lipgloss.Style
 }
 
 // Theme returns the palette these Styles were derived from, so consumers that
@@ -119,6 +128,14 @@ func NewStyles(t Theme) Styles {
 		DiffOldSpan:  base.Foreground(t.DiffOld),                                   // D-07 removed span (rose fg)
 		DiffNewSpan:  base.Foreground(t.DiffNew),                                   // D-07 added span (mint fg)
 		DiffExcluded: base.Foreground(t.BorderMuted).Strikethrough(true).Faint(true), // D-09 excluded match/file
+
+		// D-19 file-group header surface: the FgText foreground on a BorderMuted
+		// BACKGROUND (lighter than the BgCharcoal row bg) so file headers read as a
+		// distinct band above their per-line rows. Bold reinforces the grouping. No
+		// new raw hex — reuses the existing BorderMuted anchor (SC-5). The selected
+		// variant swaps in the lavender accent foreground over the same surface.
+		FileHeader:         lipgloss.NewStyle().Foreground(t.FgText).Background(t.BorderMuted).Bold(true),
+		FileHeaderSelected: lipgloss.NewStyle().Foreground(t.AccentLavender).Background(t.BorderMuted).Bold(true),
 	}
 }
 
