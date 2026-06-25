@@ -50,6 +50,19 @@ type (
 // (D-02 / Pitfall 6, mirrors saveDebounceMsg).
 type deriveDebounceMsg struct{ epoch int }
 
+// modalKind is the modal-kind discriminator (RESEARCH OQ2 — RESOLVED): it
+// generalizes the Phase 4 single modalOpen bool so the folders dialog and the
+// Phase 5 confirm dialog share ONE capture-routing precedent without duplicating
+// the FSM. Exactly one modal (or none) owns input at a time; handleKey routes the
+// capture for the active kind BEFORE the pane-cycle switch.
+type modalKind int
+
+const (
+	modalNone    modalKind = iota // no modal — keys route to the panes
+	modalFolders                  // the folders dialog owns input (Phase 4, D-01)
+	modalConfirm                  // the Confirm Replace dialog owns input (Phase 5, RPL-05)
+)
+
 // Focus is the focused-pane state machine. Tab advances it
 // searchbar → results → preview → searchbar; Shift+Tab reverses (SC-2, D-08).
 type Focus int
@@ -116,7 +129,7 @@ type Model struct {
 	startSearchFn func(ctx context.Context, epoch int, args []string) tea.Cmd
 
 	// Phase 4 workspace-persistence slice.
-	modalOpen    bool               // the folders modal owns input (capture FSM, D-01)
+	modal        modalKind          // which modal (if any) owns input (capture FSM, D-01 / OQ2)
 	foldersModal panes.FoldersModal // the folders dialog overlay
 	configDir    string             // workspace config dir (Save target seam)
 	corrupt      bool               // set by Plan 03 when Load found a corrupt file (D-09); false here
@@ -131,13 +144,24 @@ type Model struct {
 
 	// Phase 5 replace-engine slice.
 	replaceEpoch int                 // bumped on every derive; stamps + stale-guards the batch (D-02)
-	latestEdits  []replace.FileEdits // the most recent derive result (consumed by Plan 03 apply)
+	latestEdits  []replace.FileEdits // the most recent derive result (consumed by apply)
+	confirmModal panes.ConfirmModal  // the Confirm Replace dialog overlay (RPL-05/D-03)
 
 	// readFileFn is the file-read seam used by the off-loop derive Cmd (defaults to
 	// os.ReadFile). Tests inject an in-memory map so the derive computes against
 	// fixtures with NO disk read and NO rg subprocess (mirrors startSearchFn/saveFn).
 	readFileFn func(path string) ([]byte, error)
+
+	// applyFn is the destructive-write seam (defaults to replace.ApplyBatch). It is
+	// the SINGLE commit point: nothing here is called until the user confirms with
+	// Enter in the Confirm Replace modal (RPL-05/D-03). Tests inject a spy so the
+	// confirm-gate property (no write before Enter) is asserted with NO disk write,
+	// mirroring saveFn/startSearchFn/readFileFn.
+	applyFn func(files []replace.FileEdits) replace.ReplaceDoneMsg
 }
+
+// confirmOpen reports whether the Confirm Replace modal currently owns input.
+func (m Model) confirmOpen() bool { return m.modal == modalConfirm }
 
 // New constructs the root Model with the injected Styles (single source of
 // color), the loaded Workspace, its config dir (the Save target seam), and the
@@ -179,6 +203,10 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 	fm := panes.NewFoldersModal(s)
 	fm.SetFolders(workspace.ReValidate(ws.Folders))
 
+	// The Confirm Replace dialog overlay (RPL-05/D-03) — the same render/centering
+	// discipline as the folders modal; the app populates its summary on replace-all.
+	cm := panes.NewConfirmModal(s)
+
 	// Surface the corrupt-config notice on the status line (D-09); rendered in the
 	// AccentCyan warning style above the help bar by the View code (OQ-3).
 	var status string
@@ -219,8 +247,12 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		saveFn:       workspace.Save,
 
 		// Phase 5: the off-loop derive reads files through this seam (default
-		// os.ReadFile); tests override it with an in-memory fixture map.
-		readFileFn: os.ReadFile,
+		// os.ReadFile); tests override it with an in-memory fixture map. The confirm
+		// modal overlay + the single destructive-write seam (default replace.ApplyBatch)
+		// — apply is the one commit point fired ONLY on Enter in the confirm modal.
+		readFileFn:   os.ReadFile,
+		confirmModal: cm,
+		applyFn:      replace.ApplyBatch,
 	}
 }
 
@@ -376,6 +408,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case replace.ReplaceDoneMsg:
+		// Apply finished (RPL-07): surface the outcome on the status line with the
+		// UI-SPEC copy. The success notice names the undo key so the user always knows
+		// the batch is reversible (RPL-06); skip notices report TOCTOU/binary files so
+		// "skip-and-report" is never silent (D-11/D-14).
+		m.statusMsg = applyStatus(msg)
+		return m, nil
+
 	case spinner.TickMsg:
 		if !m.inFlight {
 			return m, nil // stopped — ignore stray ticks
@@ -408,18 +448,23 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Sequence(m.quitFlush(), tea.Quit)
 	}
 
-	// Modal capture: while the folders modal is open it swallows every key except
-	// the ctrl+c above and its own Esc/Enter/x/nav — placed BEFORE the pane-cycle
-	// switch so Tab/q/search keys never leak to the panes behind it (Pitfall 4).
-	if m.modalOpen {
+	// Modal capture: while a modal owns input it swallows every key except the
+	// ctrl+c above and its own action/nav keys — routed by modal kind (OQ2) BEFORE
+	// the pane-cycle switch so Tab/q/search keys never leak to the panes behind it
+	// (Pitfall 4). The confirm modal is the destructive gate: it captures EVERY key
+	// except ctrl+c (handled above) and esc (cancel), and Enter commits.
+	switch m.modal {
+	case modalFolders:
 		return m.handleModalKey(msg)
+	case modalConfirm:
+		return m.handleConfirmKey(msg)
 	}
 
 	// Open the folders modal from anywhere (focus-independent): re-validate the
 	// stored folders so missing ones are flagged on open (D-08), then capture.
 	if key.Matches(msg, m.keys.OpenFolders) && !inTextField(m.focus) {
 		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
-		m.modalOpen = true
+		m.modal = modalFolders
 		return m, nil
 	}
 
@@ -489,6 +534,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.ExcludeMatch()
 		case key.Matches(msg, m.keys.ExcludeFile):
 			m.results.ExcludeFile()
+		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.ReplaceOpen():
+			// Replace-all CTA (RPL-05/D-03): when the replace field is open, Enter on
+			// the results pane is the destructive CTA — it gathers the included edit
+			// set (Task 2 projection) and opens the mandatory Confirm Replace modal.
+			// NO write happens here; apply fires ONLY on Enter inside that modal.
+			return m.openConfirm()
 		case key.Matches(msg, m.keys.Submit):
 			// Open the selected result: set selection + emit the load Cmd off the
 			// Update loop (SC-4). Other nav keys above fall through to `return m,nil`
@@ -592,6 +643,25 @@ func onGlobField(f panes.SubFocusPos) bool {
 	return f == panes.SubInclude || f == panes.SubExclude
 }
 
+// applyStatus composes the post-apply status-line copy from a ReplaceDoneMsg
+// (UI-SPEC §Copywriting). The success line always names the undo key (RPL-06); when
+// TOCTOU or binary skips occurred they are appended so skip-and-report is never
+// silent (D-11/D-14). Counts singularize the file word at 1.
+func applyStatus(done replace.ReplaceDoneMsg) string {
+	fileWord := "files"
+	if done.OK == 1 {
+		fileWord = "file"
+	}
+	status := fmt.Sprintf("replaced %d %s · u to undo", done.OK, fileWord)
+	if n := len(done.SkippedTOCTOU); n > 0 {
+		status += fmt.Sprintf(" · skipped %d changed on disk", n)
+	}
+	if n := len(done.SkippedBinary); n > 0 {
+		status += fmt.Sprintf(" · skipped %d binary/non-text", n)
+	}
+	return status
+}
+
 // inTextField reports whether a typed letter (e.g. `f`) should be literal text
 // rather than an app command. The search bar hosts textinput fields, so `f`
 // there types a character; from the results/preview panes `f` opens the modal.
@@ -612,7 +682,7 @@ func inTextField(f Focus) bool { return f == FocusSearchBar }
 func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.String() == "esc":
-		m.modalOpen = false
+		m.modal = modalNone
 		return m, nil
 
 	// delete is not a literal path character, so it is safe to consume as the
@@ -644,6 +714,63 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Every other key (incl. Tab for suggestion-accept) goes to the add input.
 	cmd := m.foldersModal.Update(msg)
 	return m, cmd
+}
+
+// openConfirm gathers the included edit set (the Task-2 projection over the latest
+// derive) and opens the mandatory Confirm Replace modal (RPL-05/D-03). It is the
+// pre-commit gate: it computes blast radius (match + file counts) and the pre-known
+// binary skip count and hands them to the modal — but writes NOTHING. With no
+// included edits it is a no-op (nothing to confirm). The TOCTOU count is only known
+// at apply time (a file may change between here and Enter), so the modal surfaces 0
+// pre-apply; the post-apply status reports any actual TOCTOU skips (D-11).
+func (m Model) openConfirm() (tea.Model, tea.Cmd) {
+	included := m.results.IncludedFileEdits(m.latestEdits)
+	matchCount := 0
+	for _, fe := range included {
+		matchCount += len(fe.Edits)
+	}
+	if matchCount == 0 {
+		return m, nil // nothing toggled in — no confirm, no write
+	}
+	m.confirmModal.SetSummary(matchCount, len(included), 0, 0)
+	m.modal = modalConfirm
+	return m, nil
+}
+
+// handleConfirmKey routes a keypress while the Confirm Replace modal owns input —
+// the destructive gate (RPL-05/D-03). It CAPTURES every key (the modal swallows
+// ordinary input so nothing leaks to the panes behind it) and recognizes exactly
+// two commands: esc cancels with NO write, and Enter commits via the applyFn seam.
+// ctrl+c is handled by the unconditional quit branch at the top of handleKey before
+// this is ever reached, so it never needs handling here.
+func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case msg.String() == "esc":
+		m.modal = modalNone // cancel — never destroy data silently
+		return m, nil
+	case key.Matches(msg, m.keys.Submit):
+		// The single commit point (D-03): close the modal and fire apply OFF the
+		// Update loop via applyFn. The included projection is recomputed here so the
+		// applied set is exactly what the confirm summarized.
+		m.modal = modalNone
+		return m, m.applyNow()
+	}
+	// Every other key is swallowed (captured) — no leak, no write.
+	return m, nil
+}
+
+// applyNow returns the destructive-write Cmd (OFF the Update loop). It projects the
+// latest derive down to the included edit set (RPL-04) and runs it through the
+// applyFn seam (default replace.ApplyBatch), which enforces the per-file binary
+// (D-14) / TOCTOU (D-11) gates and the atomic permission-preserving write (RPL-07)
+// on the SAME edits the preview rendered (RPL-03). The result ReplaceDoneMsg is
+// surfaced on the status line.
+func (m Model) applyNow() tea.Cmd {
+	included := m.results.IncludedFileEdits(m.latestEdits)
+	fn := m.applyFn
+	return func() tea.Msg {
+		return fn(included)
+	}
 }
 
 // scheduleSave arms a debounced workspace save: it bumps the token, captures it,
@@ -879,10 +1006,12 @@ func (m *Model) relayout() {
 	m.lastInnerW = lay.RightInnerWidth
 	m.lastInnerH = lay.BodyInnerHeight
 
-	// Size the folders modal against the full terminal width (it centers over the
-	// whole frame); the pane clamps to min(width-8, 72) internally.
+	// Size the folders + confirm modals against the full terminal width (they center
+	// over the whole frame); each pane clamps to min(width-8, 72) internally.
 	m.foldersModal.SetWidth(m.width)
 	m.foldersModal.SetHeight(m.height)
+	m.confirmModal.SetWidth(m.width)
+	m.confirmModal.SetHeight(m.height)
 
 	m.help.SetWidth(m.width)
 }
@@ -916,14 +1045,22 @@ func (m Model) View() tea.View {
 		}
 		content = lipgloss.JoinVertical(lipgloss.Left, body, bottom)
 
-		// Overlay the folders modal centered over the composed body when open
-		// (RESEARCH Pattern 1). lipgloss.Place replaces the frame with the
-		// centered modal-on-whitespace; the panes behind are hidden, not dimmed.
-		if m.modalOpen {
+		// Overlay the active modal centered over the composed body when open
+		// (RESEARCH Pattern 1). lipgloss.Place replaces the frame with the centered
+		// modal-on-whitespace; the panes behind are hidden, not dimmed. The confirm
+		// modal uses the SAME centering as the folders modal (OQ2 — shared precedent).
+		switch m.modal {
+		case modalFolders:
 			content = lipgloss.Place(
 				m.width, m.height,
 				lipgloss.Center, lipgloss.Center,
 				m.foldersModal.View(),
+			)
+		case modalConfirm:
+			content = lipgloss.Place(
+				m.width, m.height,
+				lipgloss.Center, lipgloss.Center,
+				m.confirmModal.View(),
 			)
 		}
 	}

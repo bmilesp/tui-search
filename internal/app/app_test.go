@@ -237,7 +237,7 @@ func TestImmediateSaveOnFolderChange(t *testing.T) {
 	dir := t.TempDir()
 
 	m, save, _ := newUnitModel(t)
-	m.modalOpen = true
+	m.modal = modalFolders
 
 	// Type a valid directory path into the add input, char by char.
 	for _, r := range dir {
@@ -276,7 +276,7 @@ func TestImmediateSaveOnFolderChange(t *testing.T) {
 // still removes.
 func TestModalPathCharsReachInput(t *testing.T) {
 	m, save, _ := newUnitModel(t)
-	m.modalOpen = true
+	m.modal = modalFolders
 
 	// Type a path fragment containing j, k, and x (e.g. "/home/jack/x").
 	mdl := tea.Model(m)

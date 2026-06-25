@@ -48,6 +48,7 @@ type keyMap struct {
 
 	// Phase 5 (replace-engine) bindings.
 	Replace      key.Binding // r — toggle the replace field open/closed (RPL-01, D-01). Bare letter: guarded so it never fires while a text field owns input.
+	ReplaceAll   key.Binding // enter — the replace-all CTA when replace mode is open (RPL-05, D-03). Shares "enter" with Submit; disambiguated by ReplaceOpen() + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
 	ExcludeMatch key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
 	ExcludeFile  key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 }
@@ -150,6 +151,10 @@ func newKeyMap() keyMap {
 			key.WithKeys("r"),
 			key.WithHelp("r", "replace"),
 		),
+		ReplaceAll: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("⏎", "replace all"),
+		),
 		ExcludeMatch: key.NewBinding(
 			key.WithKeys("x"),
 			key.WithHelp("x", "exclude"),
@@ -180,7 +185,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.Replace, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
+		{k.Replace, k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }
