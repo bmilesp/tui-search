@@ -35,11 +35,34 @@ const (
 	subFocusCount // sentinel — number of sub-focus positions
 )
 
-// next advances the sub-focus, wrapping (mirrors app.Focus.Next, app.go:34).
-func (f subFocus) next() subFocus { return (f + 1) % subFocusCount }
+// renderOrder is the sub-focus traversal order in the EXACT top-to-bottom order
+// the fields render in View (FIX C): Query, then Replace (skipped when the replace
+// row is closed), then Include, Exclude, and the toggle bar. The enum constant
+// VALUES are NOT in render order (SubReplace is declared last so it can be a
+// no-op-when-closed stop without renumbering the Phase 2 positions), so the cycle
+// walks THIS slice rather than incrementing the enum — otherwise down-arrow from
+// Replace jumps back UP to Query instead of advancing to Include.
+var renderOrder = []subFocus{SubQuery, SubReplace, SubInclude, SubExclude, SubToggleBar}
 
-// prev reverses the sub-focus, wrapping (mirrors app.Focus.Prev, app.go:37).
-func (f subFocus) prev() subFocus { return (f + subFocusCount - 1) % subFocusCount }
+// orderIndex returns f's position in renderOrder (0 if absent, defensive).
+func orderIndex(f subFocus) int {
+	for i, s := range renderOrder {
+		if s == f {
+			return i
+		}
+	}
+	return 0
+}
+
+// next advances the sub-focus one slot in rendered order, wrapping.
+func (f subFocus) next() subFocus {
+	return renderOrder[(orderIndex(f)+1)%len(renderOrder)]
+}
+
+// prev reverses the sub-focus one slot in rendered order, wrapping.
+func (f subFocus) prev() subFocus {
+	return renderOrder[(orderIndex(f)+len(renderOrder)-1)%len(renderOrder)]
+}
 
 // toggleCount is the number of option toggles in the toggle bar (case/word/regex).
 const toggleCount = 3
