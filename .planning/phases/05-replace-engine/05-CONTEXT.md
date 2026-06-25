@@ -146,10 +146,25 @@ preservation).
   insufficient).
 - **D-17:** **Single-line results rows.** Each result/diff row renders on **one
   line**: a **line number**, then the context, with **overflow truncated by an
-  ellipsis (…) — no wrapping**. **`[` / `]` widen / narrow** the visible context
-  window so long lines can be inspected without wrap. This applies to both plain
-  search rows and the inline `[old][new]` replace-diff rows (D-07), which must
-  compose with the single-line+ellipsis treatment rather than wrapping.
+  ellipsis (…) — no wrapping**. This applies to both plain search rows and the
+  inline `[old][new]` replace-diff rows (D-07), which must compose with the
+  single-line+ellipsis treatment rather than wrapping.
+  **AMENDED (verification feedback, 2026-06-25):** the context width is **fixed at
+  25% of the results pane width** — it is **NOT user-adjustable**. The match-centered
+  window still keeps the matched span visible. `[` / `]` are **NOT** bound to context
+  width; they **revert to pane-split resize** (the original Phase 2 binding) — undo
+  the temporary `shift+left`/`shift+right` rebind from plan 05-05. (Safe per D-15:
+  `[`/`]` are split-resize hotkeys that only fire when a non-input pane is focused.)
+- **D-18 (verification feedback, 2026-06-25):** **Empty replacement shows plain
+  search results.** When the replace row is open but the replacement field is
+  **empty**, the results list shows the **existing search matches as normal rows**
+  (no diff) — an empty replacement is NOT treated as "replace with empty string /
+  delete the match." The inline `[old][new]` diff appears only once a non-empty
+  replacement is typed. Opening replace over an existing query must therefore render
+  the current matches immediately.
+- **D-19 (verification feedback, 2026-06-25):** **File path/name header rows get a
+  lighter themed background** to separate file groups from their per-line rows.
+  Derived from the active theme (no raw hex, SC-5).
 
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
