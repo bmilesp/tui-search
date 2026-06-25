@@ -3,9 +3,13 @@ package panes
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	udiff "github.com/aymanbagabas/go-udiff"
+	"github.com/charmbracelet/x/ansi"
 
+	"tui-search/internal/replace"
 	"tui-search/internal/search"
 	"tui-search/internal/theme"
 )
@@ -41,6 +45,11 @@ type Row struct {
 	path      string       // file path (both kinds carry it for grouping)
 	match     search.Match // populated for rowMatch only
 	collapsed bool         // file headers: hide their match rows when true
+
+	// repl holds the replacement text for each of this match row's submatches,
+	// in submatch order (D-07). It is nil until SetDiff assigns a derive result;
+	// a nil/short repl makes renderRow fall back to the Phase 2 HighlightLine path.
+	repl []string
 }
 
 // Results is the bottom of the left column: a virtualized flattened-row search
@@ -275,6 +284,55 @@ func (r *Results) ToggleCollapse() {
 	r.clampCursor()
 }
 
+// SetDiff ingests a derive result (one FileEdits per changed file) and assigns,
+// to every match row, the replacement text for each of its submatches (D-07).
+//
+// The edits carry WHOLE-FILE byte offsets while a match row's submatches are
+// LINE-relative, so the two coordinate systems are reconciled POSITIONALLY: the
+// engine derives edits per line in document order, and the match rows for a file
+// are likewise in document order, so the n-th submatch across a file's rows maps
+// to the n-th edit. Excess submatches (no corresponding edit) leave that span on
+// the Phase 2 highlight path; this is deliberately defensive rather than fatal.
+//
+// Passing an empty/nil slice clears all diff data (back to the Phase 2 render).
+func (r *Results) SetDiff(perFile []replace.FileEdits) {
+	// Flatten each path's edits (a path normally has one FileEdits entry; the
+	// append guards the rare split) into one ordered []udiff.Edit per path.
+	byPath := make(map[string][]udiff.Edit, len(perFile))
+	for _, fe := range perFile {
+		byPath[fe.Path] = append(byPath[fe.Path], fe.Edits...)
+	}
+
+	// Per-file running cursor into that file's edit list.
+	editCursor := make(map[string]int, len(byPath))
+
+	for i := range r.rows {
+		row := &r.rows[i]
+		if row.kind != rowMatch {
+			continue
+		}
+		row.repl = nil
+		edits, ok := byPath[row.path]
+		if !ok {
+			continue // file not in the derive set — Phase 2 fallback
+		}
+		c := editCursor[row.path]
+		n := len(row.match.Submatches)
+		repl := make([]string, 0, n)
+		for j := 0; j < n; j++ {
+			if c >= len(edits) {
+				break
+			}
+			repl = append(repl, edits[c].New)
+			c++
+		}
+		editCursor[row.path] = c
+		if len(repl) > 0 {
+			row.repl = repl
+		}
+	}
+}
+
 // SelectedMatch returns the match under the cursor, if the cursor is on a match
 // row (Enter-select). It returns ok=false when the cursor is on a file header.
 func (r Results) SelectedMatch() (search.Match, bool) {
@@ -451,11 +509,79 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 		// uniformly (P2-D07) — plain cell-truncated text, no per-span highlight.
 		return r.styles.SelectedRow.Render(indent + truncateCells(row.match.Line, avail))
 	}
+	// D-07: when a derive replacement is set for this row, the line becomes the
+	// inline [old][new] diff surface; otherwise it falls back to the Phase 2
+	// HighlightLine match render.
+	if len(row.repl) > 0 {
+		return r.styles.Base.Render(indent) + r.renderInlineDiff(row.match, row.repl, avail)
+	}
 	line := search.HighlightLine(
 		row.match.Line, row.match.Submatches, avail,
 		r.styles.MatchHighlight, r.styles.Base,
 	)
 	return r.styles.Base.Render(indent) + line
+}
+
+// renderInlineDiff paints one match line as the inline diff (D-07): the unchanged
+// context in the muted Banner style, each matched span in DiffOldSpan, and its
+// replacement IMMEDIATELY adjacent in DiffNewSpan with ZERO cells between old and
+// new (UI-SPEC tight=0). Spans are walked left-to-right; a submatch without a
+// paired replacement is painted as plain context (defensive). Byte spans are
+// sliced on UTF-8 rune boundaries so multibyte lines stay intact.
+func (r Results) renderInlineDiff(m search.Match, repl []string, maxCells int) string {
+	muted := r.styles.Banner   // BorderMuted + faint context (UI-SPEC Typography)
+	old := r.styles.DiffOldSpan // removed/found span (rose fg)
+	neu := r.styles.DiffNewSpan // added/replacement span (mint fg)
+
+	line := m.Line
+	lineLen := len(line)
+	var b strings.Builder
+	cursor := 0 // byte offset walked so far
+
+	for i, sm := range m.Submatches {
+		start, end := sm.Start, sm.End
+		if start < cursor {
+			start = cursor // skip overlaps defensively
+		}
+		if end > lineLen {
+			end = lineLen
+		}
+		if start < 0 || start > lineLen || start >= end {
+			continue
+		}
+		// Snap to rune boundaries so we never slice a multibyte rune (mirrors the
+		// HighlightLine boundary discipline).
+		for start > 0 && start < lineLen && !utf8.RuneStart(line[start]) {
+			start--
+		}
+		for end > 0 && end < lineLen && !utf8.RuneStart(line[end]) {
+			end--
+		}
+		if start < cursor || start >= end {
+			continue
+		}
+		// muted context preceding this span.
+		if start > cursor {
+			b.WriteString(muted.Render(line[cursor:start]))
+		}
+		// old span then new span — ZERO cells between (tight=0, D-07).
+		b.WriteString(old.Render(line[start:end]))
+		if i < len(repl) {
+			b.WriteString(neu.Render(repl[i]))
+		}
+		cursor = end
+	}
+	// trailing muted context.
+	if cursor < lineLen {
+		b.WriteString(muted.Render(line[cursor:]))
+	}
+	out := b.String()
+	// Cell-truncate the composed (already-styled) line to fit the pane width,
+	// preserving SGR escapes (ansi-aware, mirrors HighlightLine's TruncateWc).
+	if maxCells > 0 && ansi.StringWidth(out) > maxCells {
+		out = ansi.TruncateWc(out, maxCells, "…")
+	}
+	return out
 }
 
 // truncateCells returns s with newlines stripped and trimmed to at most maxCells
