@@ -280,6 +280,13 @@ func (r *Results) clampCursor() {
 	if r.cursor >= r.scrollOffset+body {
 		r.scrollOffset = r.cursor - body + 1
 	}
+	// Clamp the scroll offset so the LAST visible row can never scroll past the
+	// bottom of the viewport (the "falls off the screen" bug): the maximum offset is
+	// max(0, totalVisibleRows - body). Without this a long list could push the final
+	// rows above the fold, leaving blank cells below and content scrolled out of view.
+	if maxOffset := len(vis) - body; r.scrollOffset > maxOffset {
+		r.scrollOffset = maxOffset
+	}
 	if r.scrollOffset < 0 {
 		r.scrollOffset = 0
 	}
@@ -621,8 +628,16 @@ func (r Results) renderHeader() string {
 func (r Results) renderBody(bodyHeight int) string {
 	vis := r.visibleRows()
 	start := r.scrollOffset
-	if start > len(vis) {
-		start = len(vis)
+	// Clamp the start so the LAST row never scrolls past the bottom of the viewport
+	// (the "falls off the screen" bug): a stale/oversized scrollOffset (e.g. after a
+	// height shrink or a collapse reducing the visible count) would otherwise paint a
+	// near-empty body with content scrolled out of view. Pin start to at most
+	// len(vis)-bodyHeight so a full viewport always renders when the list allows it.
+	if maxStart := len(vis) - bodyHeight; start > maxStart {
+		start = maxStart
+	}
+	if start < 0 {
+		start = 0
 	}
 	end := start + bodyHeight
 	if end > len(vis) {

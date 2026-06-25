@@ -68,6 +68,49 @@ func mkMatches(n int) []search.Match {
 	return out
 }
 
+// TestScrollOffsetClampedToBottom asserts the scroll offset never pushes the LAST
+// visible row past the bottom of the viewport (the "falls off the screen" bug): for
+// a list longer than the body, max scrollOffset == max(0, totalVisible - body), for
+// both cursor/arrow scroll (End / repeated MoveDown) and the mouse-wheel path (which
+// drives the same MoveDown → clampCursor).
+func TestScrollOffsetClampedToBottom(t *testing.T) {
+	r := newTestResults() // height 20 → body 19 (1 header row), untruncated
+	r.AddBegin("a.go")
+	r.AddMatches(mkMatches(200)) // 1 file header + 200 match rows = 201 visible
+	r.Finish(200)
+
+	totalVisible := len(r.visibleRows())
+	_, body, _ := computeResultsLayout(r.height, r.truncated)
+	maxOffset := totalVisible - body
+	if maxOffset < 0 {
+		maxOffset = 0
+	}
+
+	// Jump to the bottom (cursor/arrow path).
+	r.End()
+	if r.scrollOffset > maxOffset {
+		t.Fatalf("End: scrollOffset %d exceeds clamp %d (last row scrolled off screen)", r.scrollOffset, maxOffset)
+	}
+	if r.scrollOffset != maxOffset {
+		t.Fatalf("End: scrollOffset should rest at the clamp %d; got %d", maxOffset, r.scrollOffset)
+	}
+
+	// Over-scroll past the end with many MoveDown calls (mouse-wheel path drives the
+	// same MoveDown). The offset must STILL be clamped, never running off the end.
+	for i := 0; i < totalVisible+50; i++ {
+		r.MoveDown()
+	}
+	if r.scrollOffset > maxOffset {
+		t.Fatalf("over-scroll: scrollOffset %d exceeds clamp %d", r.scrollOffset, maxOffset)
+	}
+
+	// The rendered body must paint a full viewport of rows at the bottom (no blank
+	// fold): exactly body rows are visible from the clamped offset.
+	if n := totalVisible - r.scrollOffset; n < body {
+		t.Fatalf("at the bottom the viewport should stay full: %d rows below offset, want >= %d", n, body)
+	}
+}
+
 // AddMatches caps at ResultCap, sets truncated, stops growing, and returns true
 // EXACTLY on the call that appends the 2000th match (SC-4 cancel trigger).
 func TestAddMatchesCapAndCancelTrigger(t *testing.T) {
