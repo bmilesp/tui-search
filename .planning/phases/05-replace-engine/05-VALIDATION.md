@@ -1,8 +1,8 @@
 ---
 phase: 5
 slug: replace-engine
-status: draft
-nyquist_compliant: false
+status: approved
+nyquist_compliant: true
 wave_0_complete: false
 created: 2026-06-25
 ---
@@ -45,10 +45,10 @@ created: 2026-06-25
 | 5-01-01 | 01 | 0 | RPL-01 | — | Go-side derived replacement count == rg summary match count (per-line derive parity) | unit | `go test ./internal/replace/ -run Parity` | ❌ W0 | ⬜ pending |
 | 5-01-02 | 01 | 1 | RPL-01, RPL-02 | — | `udiff.ApplyBytes(orig, edits)` dry-run bytes == real-write bytes (preview==apply) | unit | `go test ./internal/replace/ -run PreviewApply` | ❌ W0 | ⬜ pending |
 | 5-01-03 | 01 | 1 | RPL-02 | — | `$1`/`${name}` capture expansion + `$$` literal escape via `regexp.Expand` | unit | `go test ./internal/replace/ -run Expand` | ❌ W0 | ⬜ pending |
-| 5-01-04 | 01 | 1 | RPL-06 | — | RE2-uncompilable pattern blocks replace, search still returns matches | unit | `go test ./internal/replace/ -run DivergenceGuard` | ❌ W0 | ⬜ pending |
-| 5-03-01 | 03 | 2 | RPL-04, RPL-07 | T-5-01 | Atomic write preserves mode/EOL/encoding (raw `[]byte`, `WithExistingPermissions`) | unit | `go test ./internal/replace/ -run AtomicPreserve` | ❌ W0 | ⬜ pending |
-| 5-03-02 | 03 | 2 | RPL-04 | T-5-02 | sha256 content-hash mismatch since preview → file skipped with warning (TOCTOU) | unit | `go test ./internal/replace/ -run TOCTOU` | ❌ W0 | ⬜ pending |
-| 5-04-01 | 04 | 3 | RPL-05 | T-5-03 | Undo restores exact original bytes for last batch; clobber-protection on undo | unit | `go test ./internal/replace/ -run Undo` | ❌ W0 | ⬜ pending |
+| 5-01-04 | 01 | 1 | RPL-02 (D-05) | — | RE2-uncompilable pattern blocks replace, search still returns matches | unit | `go test ./internal/replace/ -run DivergenceGuard` | ❌ W0 | ⬜ pending |
+| 5-03-01 | 03 | 2 | RPL-07 | T-5-01 | Atomic write preserves mode/EOL/encoding (raw `[]byte`, `WithExistingPermissions`) | unit | `go test ./internal/replace/ -run AtomicPreserve` | ❌ W0 | ⬜ pending |
+| 5-03-02 | 03 | 2 | RPL-07 (D-11) | T-5-02 | sha256 content-hash mismatch since preview → file skipped with warning (TOCTOU) | unit | `go test ./internal/replace/ -run TOCTOU` | ❌ W0 | ⬜ pending |
+| 5-04-01 | 04 | 3 | RPL-06 | T-5-03 | Undo restores exact original bytes for last batch; clobber-protection on undo | unit | `go test ./internal/replace/ -run Undo` | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -56,7 +56,7 @@ created: 2026-06-25
 
 ## Wave 0 Requirements
 
-- [ ] `internal/replace/replace_test.go` — parity + preview==apply + expand + divergence-guard stubs (RPL-01, RPL-02, RPL-06)
+- [ ] `internal/replace/derive_test.go` — parity + preview==apply + expand + divergence-guard stubs (RPL-01, RPL-02, D-05)
 - [ ] `internal/replace/apply_test.go` — atomic-preserve + TOCTOU stubs (RPL-04, RPL-07)
 - [ ] `internal/replace/undo_test.go` — undo exact-bytes + clobber stubs (RPL-05)
 - [ ] Test fixtures: files with CRLF endings, non-0644 mode, multi-match lines, capture-group patterns
@@ -79,11 +79,11 @@ created: 2026-06-25
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency < 15s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] Feedback latency < 15s
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** pending
+**Approval:** approved 2026-06-25

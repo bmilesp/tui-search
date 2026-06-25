@@ -437,20 +437,23 @@ if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 | A3 | `WithExistingPermissions()` is the correct renameio option for RPL-07 permission preservation. | Code Examples | [VERIFIED present via go doc] — low risk. If it doesn't copy mode as expected, fall back to `os.Stat` the original mode and pass `WithStaticPermissions(mode)`. |
 | A4 | Replacement text is **not** persisted to the workspace TOML this phase (transient session state). | Runtime State Inventory | CONTEXT does not request replace-history persistence; PERS-02 mentions "recent search/replace history" but that's already marked complete under Phase 4's `LastSearch` (search-only). If replace history persistence is wanted, it's a separate decision — flag to planner. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Per-line vs whole-file `(?m)` derive (A1).**
    - What we know: Go regex `FindAllSubmatchIndex` on whole-file bytes works but `^`/`$` semantics differ from rg's line-oriented search unless `(?m)` is set or you derive per line.
    - What's unclear: which exact patterns (if any) the tool's users will write that expose the difference.
    - Recommendation: derive **per line** (Pitfall 3 option a). It guarantees line-semantics parity with rg and makes the D-07 inline render fall out naturally. Add a Wave-0 test asserting Go-derive match count equals the rg summary count for a fixture set.
+   - **RESOLVED:** Plan 05-01 Task 2 mandates per-line derive in `internal/replace/derive.go`; the A1 parity test is the Wave-0 RED gate (`go test ./internal/replace/ -run Parity`).
 
 2. **Confirm-modal reuse mechanism.**
    - What we know: Phase 4's `modalOpen`/`handleModalKey` is a single folders modal.
    - What's unclear: whether to generalize into a modal-kind enum or add a parallel `replaceConfirmOpen` bool.
    - Recommendation: add a small modal-kind discriminator so both modals share the capture-routing precedent without duplicating the FSM. Planner's call; either satisfies the UI-SPEC "reuse verbatim" intent.
+   - **RESOLVED:** Plan 05-03 Task 3 adopts the modal-kind discriminator (generalizes `modalOpen` rather than adding a parallel bool).
 
 3. **Replacement persistence (A4).**
    - Recommendation: do NOT persist replacement text this phase unless the planner finds a requirement; keep undo/replacement purely in-memory (D-12/D-13).
+   - **RESOLVED:** Plan 05-04 Task 2 keeps the undo snapshot store and replacement text purely in-memory (`map[string][]byte` root-model state); nothing is written to the workspace TOML (D-12/D-13).
 
 ## Environment Availability
 
