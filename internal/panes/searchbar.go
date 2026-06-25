@@ -133,6 +133,13 @@ func (b *SearchBar) ToggleReplace() {
 	}
 }
 
+// FocusReplace moves the sub-focus directly onto the replace field (D-01 amended).
+// It is the reveal+focus seam shared by Tab, Ctrl+H, and a mouse click on the
+// replace row: callers ToggleReplace() to open first, then FocusReplace() so the
+// field is immediately ready for typing. It is a no-op-safe setter — it only
+// re-targets the textinput and never opens/closes the row itself.
+func (b *SearchBar) FocusReplace() { b.setSubFocus(SubReplace) }
+
 // ToggleCase flips the case-sensitive toggle (SRCH-03).
 func (b *SearchBar) ToggleCase() { b.caseSensitive = !b.caseSensitive }
 

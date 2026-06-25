@@ -80,6 +80,14 @@ type Results struct {
 	files       int // running/total file count for the header
 	matchCount  int // number of rowMatch rows held (maintained O(1) alongside rows)
 	spinnerView string
+
+	// contextWidth is the D-17 single-line context window: the maximum number of
+	// cells of line content shown after the line-number gutter. 0 means "use the
+	// full pane width" (the default); [ / ] (NarrowContext/WidenContext) set an
+	// explicit clamped width so long lines can be inspected without wrapping. The
+	// matched span is always kept visible (renderRow centers the window on it when
+	// truncation would otherwise hide it).
+	contextWidth int
 }
 
 // NewResults builds the results model from the injected Styles.
@@ -109,6 +117,66 @@ func (r Results) Truncated() bool { return r.truncated }
 // cap assertion). It reads the maintained matchCount field — O(1), no scan.
 func (r Results) MatchRowCount() int {
 	return r.matchCount
+}
+
+// IncludedCount returns the number of match rows currently included in the replace
+// batch (RPL-04). It is a test/affordance helper for the ExcludeMatch/ExcludeFile
+// routing — O(rows), only called off the hot path.
+func (r Results) IncludedCount() int {
+	n := 0
+	for _, row := range r.rows {
+		if row.kind == rowMatch && row.included {
+			n++
+		}
+	}
+	return n
+}
+
+// contextStep is the ± cell increment WidenContext/NarrowContext apply to the
+// single-line context window (D-17, Claude's discretion).
+const contextStep = 8
+
+// contextFloor is the minimum context-window width (cells) NarrowContext clamps to
+// so the window never collapses below a readable span (D-17).
+const contextFloor = 8
+
+// ContextWidth reports the current single-line context-window width in cells; 0
+// means "full pane width" (the default before any [ / ] press). Test/affordance
+// accessor for the D-17 window.
+func (r Results) ContextWidth() int { return r.contextWidth }
+
+// WidenContext grows the single-line context window by contextStep cells (D-17,
+// the `]` key while results/preview is focused). From the default (0 = full width)
+// the first widen seeds an explicit width from the current pane so subsequent
+// presses step from a known base.
+func (r *Results) WidenContext() {
+	if r.contextWidth == 0 {
+		r.contextWidth = r.effectiveDefaultWidth()
+	}
+	r.contextWidth += contextStep
+}
+
+// NarrowContext shrinks the single-line context window by contextStep cells,
+// clamped to contextFloor (D-17, the `[` key while results/preview is focused).
+func (r *Results) NarrowContext() {
+	if r.contextWidth == 0 {
+		r.contextWidth = r.effectiveDefaultWidth()
+	}
+	r.contextWidth -= contextStep
+	if r.contextWidth < contextFloor {
+		r.contextWidth = contextFloor
+	}
+}
+
+// effectiveDefaultWidth is the pane's current full content width used to seed the
+// context window on the first [ / ] press (so a narrow steps DOWN from full, a
+// widen steps UP from full). Floors at contextFloor for a tiny pane.
+func (r Results) effectiveDefaultWidth() int {
+	w := r.width
+	if w < contextFloor {
+		w = contextFloor
+	}
+	return w
 }
 
 // Reset clears all rows and counters and moves to the in-flight state — called
