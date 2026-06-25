@@ -47,7 +47,9 @@ type keyMap struct {
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 
 	// Phase 5 (replace-engine) bindings.
-	Replace key.Binding // r — toggle the replace field open/closed (RPL-01, D-01). Bare letter: guarded so it never fires while a text field owns input.
+	Replace      key.Binding // r — toggle the replace field open/closed (RPL-01, D-01). Bare letter: guarded so it never fires while a text field owns input.
+	ExcludeMatch key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
+	ExcludeFile  key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -148,6 +150,14 @@ func newKeyMap() keyMap {
 			key.WithKeys("r"),
 			key.WithHelp("r", "replace"),
 		),
+		ExcludeMatch: key.NewBinding(
+			key.WithKeys("x"),
+			key.WithHelp("x", "exclude"),
+		),
+		ExcludeFile: key.NewBinding(
+			key.WithKeys("X"),
+			key.WithHelp("X", "exclude file"),
+		),
 	}
 }
 
@@ -170,7 +180,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.Replace, k.OpenFolders},
+		{k.Replace, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

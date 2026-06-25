@@ -20,12 +20,12 @@ import (
 type resultState int
 
 const (
-	stateEmpty           resultState = iota // no search yet — the Phase-1 placeholder
-	stateInFlight                           // streaming: count header + spinner
-	stateResults                            // results present (with optional banner)
-	stateNoResults                          // a finished run with zero matches
-	stateErrored                            // rg exit 2 — stderr first line inline
-	stateEmptyWorkspace                     // no folders in the workspace — add-a-folder prompt (D-04)
+	stateEmpty          resultState = iota // no search yet — the Phase-1 placeholder
+	stateInFlight                          // streaming: count header + spinner
+	stateResults                           // results present (with optional banner)
+	stateNoResults                         // a finished run with zero matches
+	stateErrored                           // rg exit 2 — stderr first line inline
+	stateEmptyWorkspace                    // no folders in the workspace — add-a-folder prompt (D-04)
 )
 
 // rowKind discriminates a flattened tree row.
@@ -45,6 +45,13 @@ type Row struct {
 	path      string       // file path (both kinds carry it for grouping)
 	match     search.Match // populated for rowMatch only
 	collapsed bool         // file headers: hide their match rows when true
+
+	// included marks whether this match row is part of the replace batch (RPL-04 /
+	// D-09). It defaults to true on construction (opt-out) so a freshly populated
+	// set replaces everything; ExcludeMatch/ExcludeFile flip it. An excluded row
+	// stays VISIBLE (struck+faint) — unlike collapse, which hides rows — and is
+	// dropped from the IncludedFileEdits projection handed to ApplyBatch.
+	included bool
 
 	// repl holds the replacement text for each of this match row's submatches,
 	// in submatch order (D-07). It is nil until SetDiff assigns a derive result;
@@ -145,7 +152,9 @@ func (r *Results) AddMatches(ms []search.Match) bool {
 		if have >= search.ResultCap {
 			break
 		}
-		r.rows = append(r.rows, Row{kind: rowMatch, path: m.Path, match: m})
+		// included defaults to true so the whole match set is in the batch (opt-out,
+		// D-09); ExcludeMatch/ExcludeFile flip it.
+		r.rows = append(r.rows, Row{kind: rowMatch, path: m.Path, match: m, included: true})
 		have++
 		if have == search.ResultCap {
 			r.truncated = true
@@ -282,6 +291,91 @@ func (r *Results) ToggleCollapse() {
 		r.rows[idx].collapsed = !r.rows[idx].collapsed
 	}
 	r.clampCursor()
+}
+
+// ExcludeMatch toggles the included flag on the match row under the cursor (RPL-04
+// / D-09). The row stays VISIBLE (it is not removed from visibleRows like collapse);
+// renderRow paints it struck+faint when excluded. A cursor on a file header is a
+// no-op (use ExcludeFile for the whole group). Inclusion is independent of collapse.
+func (r *Results) ExcludeMatch() {
+	vis := r.visibleRows()
+	if r.cursor < 0 || r.cursor >= len(vis) {
+		return
+	}
+	idx := vis[r.cursor]
+	if r.rows[idx].kind != rowMatch {
+		return
+	}
+	r.rows[idx].included = !r.rows[idx].included
+}
+
+// ExcludeFile toggles the included flag on EVERY match row under the focused file
+// (RPL-04 / D-09). It walks back to the owning file header exactly like
+// ToggleCollapse, then flips all match rows from that header up to (but not
+// including) the next header. The new state is the inverse of the file's FIRST
+// match row, so a mixed group flips coherently to all-excluded then all-included.
+func (r *Results) ExcludeFile() {
+	vis := r.visibleRows()
+	if r.cursor < 0 || r.cursor >= len(vis) {
+		return
+	}
+	idx := vis[r.cursor]
+	// Walk back to the owning file header (mirrors ToggleCollapse).
+	for idx >= 0 && r.rows[idx].kind != rowFile {
+		idx--
+	}
+	if idx < 0 || r.rows[idx].kind != rowFile {
+		return
+	}
+	// Determine the new state from the file's first match row, then apply it to all
+	// of this file's match rows.
+	newState := true
+	for j := idx + 1; j < len(r.rows) && r.rows[j].kind != rowFile; j++ {
+		newState = !r.rows[j].included
+		break
+	}
+	for j := idx + 1; j < len(r.rows) && r.rows[j].kind != rowFile; j++ {
+		r.rows[j].included = newState
+	}
+}
+
+// IncludedFileEdits projects perFile down to only the INCLUDED matches (RPL-04
+// "drop excluded from the edit set"). It reconciles the same two coordinate systems
+// SetDiff does — the per-file edits are in document order and a file's match rows
+// are likewise in document order, so the n-th edit pairs with the n-th match row —
+// keeping an edit only when its paired match row is included. A file with every
+// match excluded is dropped entirely; an unknown path (no rows) passes through
+// untouched (defensive). The result is what the app hands ApplyBatch.
+func (r Results) IncludedFileEdits(perFile []replace.FileEdits) []replace.FileEdits {
+	// Gather, per path, the included flags of its match rows in document order.
+	includedByPath := make(map[string][]bool, len(perFile))
+	for _, row := range r.rows {
+		if row.kind != rowMatch {
+			continue
+		}
+		includedByPath[row.path] = append(includedByPath[row.path], row.included)
+	}
+
+	out := make([]replace.FileEdits, 0, len(perFile))
+	for _, fe := range perFile {
+		flags, ok := includedByPath[fe.Path]
+		if !ok {
+			out = append(out, fe) // no rows for this path — pass through (defensive)
+			continue
+		}
+		kept := make([]udiff.Edit, 0, len(fe.Edits))
+		for i, e := range fe.Edits {
+			if i < len(flags) && !flags[i] {
+				continue // this match was excluded — drop its edit
+			}
+			kept = append(kept, e)
+		}
+		if len(kept) == 0 {
+			continue // whole file excluded — drop it from the batch
+		}
+		out = append(out, replace.FileEdits{Path: fe.Path, Edits: kept, Hash: fe.Hash})
+	}
+	return out
 }
 
 // SetDiff ingests a derive result (one FileEdits per changed file) and assigns,
@@ -534,6 +628,13 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 	if avail < 1 {
 		avail = 1
 	}
+	// D-09: an excluded match row stays VISIBLE but renders struck + faint via the
+	// injected DiffExcluded style (owned by Plan 05-01, BorderMuted + strikethrough +
+	// faint) — consumed here, never a raw literal (SC-5). It takes precedence over the
+	// selected/diff renders so the excluded state always reads as struck.
+	if !row.included {
+		return r.styles.DiffExcluded.Render(indent + truncateCells(row.match.Line, avail))
+	}
 	if selected {
 		// The whole selected row carries the SelectedRow lavender foreground
 		// uniformly (P2-D07) — plain cell-truncated text, no per-span highlight.
@@ -559,7 +660,7 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 // paired replacement is painted as plain context (defensive). Byte spans are
 // sliced on UTF-8 rune boundaries so multibyte lines stay intact.
 func (r Results) renderInlineDiff(m search.Match, repl []string, maxCells int) string {
-	muted := r.styles.Banner   // BorderMuted + faint context (UI-SPEC Typography)
+	muted := r.styles.Banner    // BorderMuted + faint context (UI-SPEC Typography)
 	old := r.styles.DiffOldSpan // removed/found span (rose fg)
 	neu := r.styles.DiffNewSpan // added/replacement span (mint fg)
 

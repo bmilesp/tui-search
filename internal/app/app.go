@@ -116,12 +116,12 @@ type Model struct {
 	startSearchFn func(ctx context.Context, epoch int, args []string) tea.Cmd
 
 	// Phase 4 workspace-persistence slice.
-	modalOpen    bool                // the folders modal owns input (capture FSM, D-01)
-	foldersModal panes.FoldersModal  // the folders dialog overlay
-	configDir    string              // workspace config dir (Save target seam)
-	corrupt      bool                // set by Plan 03 when Load found a corrupt file (D-09); false here
-	saveToken    int                 // debounce token; stale saveDebounceMsg dropped (D-10)
-	statusMsg    string              // transient notice (save error / corrupt) above the help bar (OQ-3)
+	modalOpen    bool               // the folders modal owns input (capture FSM, D-01)
+	foldersModal panes.FoldersModal // the folders dialog overlay
+	configDir    string             // workspace config dir (Save target seam)
+	corrupt      bool               // set by Plan 03 when Load found a corrupt file (D-09); false here
+	saveToken    int                // debounce token; stale saveDebounceMsg dropped (D-10)
+	statusMsg    string             // transient notice (save error / corrupt) above the help bar (OQ-3)
 
 	// saveFn is the atomic-write seam (defaults to workspace.Save). Tests inject a
 	// spy so save-trigger behavior is asserted with NO disk write (mirrors
@@ -482,6 +482,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.End()
 		case key.Matches(msg, m.keys.ExpandCollapse):
 			m.results.ToggleCollapse()
+		case key.Matches(msg, m.keys.ExcludeMatch):
+			// RPL-04 / D-09: toggle the focused match out of (or back into) the
+			// replace batch. Excluded rows stay visible struck+faint; no re-derive is
+			// needed — the projection drops them at apply time.
+			m.results.ExcludeMatch()
+		case key.Matches(msg, m.keys.ExcludeFile):
+			m.results.ExcludeFile()
 		case key.Matches(msg, m.keys.Submit):
 			// Open the selected result: set selection + emit the load Cmd off the
 			// Update loop (SC-4). Other nav keys above fall through to `return m,nil`
