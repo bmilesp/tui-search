@@ -1,0 +1,153 @@
+package app
+
+import (
+	"context"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	udiff "github.com/aymanbagabas/go-udiff"
+
+	"tui-search/internal/replace"
+	"tui-search/internal/search"
+	"tui-search/internal/theme"
+	"tui-search/internal/workspace"
+)
+
+// Wave 3 tests for the Confirm Replace gate (plan 05-03 Task 3 / RPL-05/D-03/RPL-03).
+// They drive the root Model directly with the applyFn seam stubbed by a spy so NO
+// real disk write occurs. The safety-critical property under test is the confirm
+// gate: replace-all opens the modal WITHOUT writing, esc cancels WITHOUT writing,
+// and ONLY Enter inside the open confirm modal calls applyFn exactly once
+// (T-05-09 — no silent write without consent).
+
+// confirmDriver wraps a Model with the apply seam stubbed by a counting spy.
+type confirmDriver struct {
+	m          Model
+	applyCalls int
+	applyArg   []replace.FileEdits
+}
+
+func newConfirmDriver(t *testing.T) *confirmDriver {
+	t.Helper()
+	d := &confirmDriver{}
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{"."}}, t.TempDir(), false)
+	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd { return nil }
+	// Spy on apply: count calls + capture the batch; NEVER touch disk.
+	m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg {
+		d.applyCalls++
+		d.applyArg = files
+		return replace.ReplaceDoneMsg{OK: len(files)}
+	}
+	d.m = m
+	d.step(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return d
+}
+
+func (d *confirmDriver) step(msg tea.Msg) tea.Cmd {
+	mm, cmd := d.m.Update(msg)
+	d.m = mm.(Model)
+	return cmd
+}
+
+// seedReplaceStateSimple loads one match row + a single-edit derive result so
+// replace-all has an included edit set to gather, then opens the replace field and
+// focuses the results pane. The spy applyFn never executes the edit, so a trivial
+// well-formed udiff.Edit over the submatch span is sufficient.
+func (d *confirmDriver) seedReplaceStateSimple(path, line string, sm search.ByteRange) {
+	d.m.results.Reset()
+	d.m.results.AddBegin(path)
+	d.m.results.AddMatches([]search.Match{{Path: path, LineNumber: 1, Line: line, Submatches: []search.ByteRange{sm}}})
+	d.m.results.Finish(1)
+	d.m.searchbar.SetQuery("bar")
+	d.m.searchbar.ToggleReplace()
+	d.m.searchbar.SetReplacement("QUX")
+	// A derive result the included projection draws from (one edit for the one row).
+	d.m.latestEdits = []replace.FileEdits{{
+		Path:  path,
+		Edits: []udiff.Edit{{Start: sm.Start, End: sm.End, New: "QUX"}},
+		Hash:  replace.Hash([]byte(line)),
+	}}
+	d.m.results.SetDiff(d.m.latestEdits)
+	d.m.focus = FocusResults
+}
+
+// TestReplaceAllOpensConfirmWithoutWriting asserts the replace-all key opens the
+// Confirm Replace modal and that NO write (applyFn call) happens before Enter
+// (RPL-05/D-03 — the confirm gate). This is the phase's primary data-safety test.
+func TestReplaceAllOpensConfirmWithoutWriting(t *testing.T) {
+	d := newConfirmDriver(t)
+	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
+
+	// Press the replace-all key (Enter, results-focused, replace open, not a field).
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if !d.m.confirmOpen() {
+		t.Fatalf("replace-all should open the confirm modal")
+	}
+	if d.applyCalls != 0 {
+		t.Fatalf("NO write must occur before Enter; applyFn called %d times", d.applyCalls)
+	}
+}
+
+// TestEscCancelsConfirmWithoutWriting asserts esc closes the confirm modal and no
+// write occurs (RPL-05 — esc cancels, never destroys data silently).
+func TestEscCancelsConfirmWithoutWriting(t *testing.T) {
+	d := newConfirmDriver(t)
+	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+
+	d.step(tea.KeyPressMsg{Code: tea.KeyEsc})
+
+	if d.m.confirmOpen() {
+		t.Fatalf("esc should close the confirm modal")
+	}
+	if d.applyCalls != 0 {
+		t.Fatalf("esc must cancel with NO write; applyFn called %d times", d.applyCalls)
+	}
+}
+
+// TestEnterInConfirmAppliesOnce asserts that Enter inside the open confirm modal
+// fires apply exactly once (the single commit point) with the included edit set.
+func TestEnterInConfirmAppliesOnce(t *testing.T) {
+	path := "/x/a.go"
+	d := newConfirmDriver(t)
+	d.seedReplaceStateSimple(path, "foo bar baz", search.ByteRange{Start: 4, End: 7})
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+
+	// Enter inside the confirm modal commits → applyFn Cmd.
+	cmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	msg := runCmd(cmd)
+
+	if d.applyCalls != 1 {
+		t.Fatalf("Enter in confirm should call applyFn exactly once; got %d", d.applyCalls)
+	}
+	if len(d.applyArg) != 1 || d.applyArg[0].Path != path {
+		t.Fatalf("apply should receive the included edit set for %s; got %+v", path, d.applyArg)
+	}
+	done, ok := msg.(replace.ReplaceDoneMsg)
+	if !ok {
+		t.Fatalf("apply Cmd should emit a ReplaceDoneMsg; got %T", msg)
+	}
+	// Deliver the done msg → status line copy names undo.
+	d.step(done)
+	if d.m.statusMsg == "" {
+		t.Fatalf("apply success should set a status notice")
+	}
+}
+
+// TestConfirmModalCapturesKeys asserts the confirm modal swallows ordinary keys
+// (e.g. a bare letter) without leaking to the panes and without writing.
+func TestConfirmModalCapturesKeys(t *testing.T) {
+	d := newConfirmDriver(t)
+	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+
+	d.step(tea.KeyPressMsg{Code: 'j', Text: "j"})
+
+	if !d.m.confirmOpen() {
+		t.Fatalf("a non-action key must not close the confirm modal")
+	}
+	if d.applyCalls != 0 {
+		t.Fatalf("a captured key must not trigger a write")
+	}
+}
