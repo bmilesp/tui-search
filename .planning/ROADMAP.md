@@ -155,15 +155,25 @@ Plans:
   4. Replacements are written atomically and preserve file encoding, line endings, and permissions; a file changed on disk since preview is detected and skipped with a warning (TOCTOU guard).
   5. User can undo the last applied replace batch and the original file contents (exact bytes) are restored.
 
-**Plans**: TBD
+**Plans**: 4 plans
 **UI hint**: yes
 
 Plans:
+**Wave 1**
 
-- [ ] 05-01: replace service — derive replacements from `rg --json -r`, byte-splice strategy, preview==apply equivalence
-- [ ] 05-02: Diff confirm dialog — go-udiff preview, per-match/per-file toggle, explicit confirm gate
-- [ ] 05-03: Atomic batch apply (renameio) with metadata preservation, TOCTOU mtime/hash guard, partial-failure handling
-- [ ] 05-04: Undo journal — original-byte snapshots at apply time, atomic restore, clobber-protection on undo
+- [ ] 05-01-PLAN.md — pure replace engine (DeriveEdits per-line + Expand, D-05 compile-gate, preview==apply edits, sha256 identity, typed contract) + DiffOld/DiffNew theme anchors; Wave-0 RED tests
+
+**Wave 2** *(blocked on 05-01)*
+
+- [ ] 05-02-PLAN.md — first runnable slice: replace field under search bar (D-01), debounced epoch-guarded derive (D-02), inline [old][new] diff in results (D-07/D-08), preview reuse (D-10) — no disk writes
+
+**Wave 3** *(blocked on 05-01, 05-02)*
+
+- [ ] 05-03-PLAN.md — apply engine: atomic write + EOL/perms preserve (RPL-07/D-14), sha256 TOCTOU skip (D-11), per-match/file exclude (RPL-04/D-09), mandatory Confirm Replace modal (RPL-05/D-03)
+
+**Wave 4** *(blocked on 05-01, 05-03)*
+
+- [ ] 05-04-PLAN.md — undo: in-memory snapshot before write (D-12), `u` atomic exact-bytes restore, single-level/session-scoped/clear-on-quit (RPL-06/D-13)
 
 ### Phase 6: Inline Editing + Mouse Polish
 
