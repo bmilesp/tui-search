@@ -59,10 +59,14 @@ preservation).
 
 ### Replace Input & Trigger (RPL-01 / RPL-02 / RPL-05)
 - **D-01:** The replacement string lives in a **replace input field rendered under
-  the existing search bar** (VS Code style), toggled open with a key. It extends
-  the `internal/panes/searchbar.go` pane rather than introducing a separate prompt.
+  the existing search bar** (VS Code style). It extends the
+  `internal/panes/searchbar.go` pane rather than introducing a separate prompt.
   Rationale: the tool is explicitly modeled on VS Code's search panel, and the
   searchbar pane already owns query/glob/toggle state.
+  **AMENDED (checkpoint feedback, 2026-06-25):** the replace row is a **collapsible
+  row revealed by clicking it, pressing Tab, or `Ctrl+H`** — NOT a bare `r`
+  keypress. The original bare-`r` toggle collided with typing the letter `r` into
+  the focused search field. Superseded by the focus-routing model in D-15.
 - **D-02:** The **diff preview recomputes live as the user types** the replacement,
   **debounced** (~250ms — Claude's discretion, mirror the existing keystroke/search
   and autosave debounce). No explicit "preview" keypress required.
@@ -123,6 +127,38 @@ preservation).
   notice** and excluded from the batch automatically (avoids corruption). For the
   text files that ARE replaced, **encoding and line endings are preserved**
   (RPL-07): detect per-file EOL (LF/CRLF) and encoding and round-trip them.
+
+### Input Routing, Mouse & Results Rendering (folded in via checkpoint feedback 2026-06-25)
+> Added after the 05-03 human-verify checkpoint surfaced a keybinding collision and
+> UX gaps. User decision: fold into Phase 5 now (not a follow-up phase). Locked via
+> AskUserQuestion: "Focus-based + click/Tab" input model.
+- **D-15:** **Focus-based input routing.** A focused text input (search query OR
+  replace field) **captures all printable keys** — typing `r`, `x`, `u`, `[`, `]`
+  inserts those characters and NEVER triggers an action hotkey. Bare-letter action
+  hotkeys (`x`/`X` exclude, `u` undo, collapse, `[`/`]` widen context) fire **only
+  when a non-input pane (results/preview) holds focus**. Focus moves via **Tab**
+  (cycle) or **mouse click**. This fixes the bare-`r` collision (D-01) and is the
+  governing routing rule for every single-key binding in the phase.
+- **D-16:** **Mouse support.** **Clicking a pane focuses it** (search bar, results,
+  preview); clicking the collapsed replace row reveals + focuses it. The **results
+  pane scrolls with the mouse wheel** in addition to arrow keys. Uses Bubble Tea v2
+  native mouse events (per CLAUDE.md; bubblezone only if native hit-testing is
+  insufficient).
+- **D-17:** **Single-line results rows.** Each result/diff row renders on **one
+  line**: a **line number**, then the context, with **overflow truncated by an
+  ellipsis (…) — no wrapping**. **`[` / `]` widen / narrow** the visible context
+  window so long lines can be inspected without wrap. This applies to both plain
+  search rows and the inline `[old][new]` replace-diff rows (D-07), which must
+  compose with the single-line+ellipsis treatment rather than wrapping.
+
+### Claude's Discretion (folded-in scope)
+- Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
+  accent, no raw hex — SC-5).
+- Default context-window width and the `[`/`]` step size (D-17).
+- Whether mouse-wheel scroll step is 1 or 3 lines (D-16).
+- How the single-line ellipsis interacts with the matched-span highlight when the
+  match itself is beyond the truncation point (keep the match visible — prefer
+  centering the window on the match).
 
 ### Claude's Discretion
 - Exact debounce interval for live diff (D-02) and the atomic-write plumbing
