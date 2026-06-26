@@ -404,7 +404,17 @@ func TestCtrlRNoWriteBeforeEnter(t *testing.T) {
 // returns the delivered applyResultMsg for assertion.
 func (d *replaceDriver) driveApply(t *testing.T, done replace.ReplaceDoneMsg) {
 	t.Helper()
-	d.m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg { return done }
+	d.m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg {
+		// Mirror the real ApplyBatch: a successful write reports the written paths so the
+		// D-24 post-apply collapse has its affected-file set. When the caller did not set
+		// Written explicitly, default it to every applied file's path (OK>0).
+		if done.OK > 0 && len(done.Written) == 0 {
+			for _, fe := range files {
+				done.Written = append(done.Written, fe.Path)
+			}
+		}
+		return done
+	}
 	// Open the confirm modal from search focus via Ctrl+R (a derived batch exists).
 	d.m.focus = FocusSearchBar
 	d.step(ctrlR)
@@ -420,11 +430,12 @@ func (d *replaceDriver) driveApply(t *testing.T, done replace.ReplaceDoneMsg) {
 	d.step(res)
 }
 
-// TestApplyClearsDiffKeepsUndo verifies D-24 + T-05-30: a successful apply (OK>0)
-// CLEARS the inline [old][new] diff and latestEdits so the user sees plain rows, while
-// the undo batch (undoStore/hasUndo) stays armed — losing the undo on apply is a
-// regression.
-func TestApplyClearsDiffKeepsUndo(t *testing.T) {
+// TestApplyCollapsesToPathsKeepsUndo verifies D-24 (refined) + T-05-30: a successful
+// apply (OK>0) COLLAPSES the results to the affected FILE PATHS ONLY — the per-line
+// [old][new] diff/context rows are gone (rowHasRepl false), the affected path is present
+// as a selectable summary row, latestEdits is cleared, and the undo batch
+// (undoStore/hasUndo) stays armed — losing the undo on apply is a regression.
+func TestApplyCollapsesToPathsKeepsUndo(t *testing.T) {
 	path := "/x/apply-clear.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
 	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
@@ -437,7 +448,12 @@ func TestApplyClearsDiffKeepsUndo(t *testing.T) {
 	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
 
 	if rowHasRepl(d.m.results) {
-		t.Fatalf("a successful apply must CLEAR the inline diff (D-24)")
+		t.Fatalf("a successful apply must remove the per-line inline diff (D-24)")
+	}
+	// The results must now hold the affected file path as a summary row — and ONLY that.
+	applied := d.m.results.AppliedPaths()
+	if len(applied) != 1 || applied[0] != path {
+		t.Fatalf("a successful apply must collapse to the affected file paths (D-24); got %v", applied)
 	}
 	if d.m.latestEdits != nil {
 		t.Fatalf("a successful apply must clear latestEdits (D-24); got %+v", d.m.latestEdits)
@@ -447,6 +463,17 @@ func TestApplyClearsDiffKeepsUndo(t *testing.T) {
 	}
 	if d.m.undoStore == nil {
 		t.Fatalf("a successful apply must keep undoStore non-nil (regression guard T-05-30)")
+	}
+
+	// Selecting the affected path row drives the existing preview-load seam: Enter on the
+	// results pane must emit a preview load Cmd for that path (D-24 inspect-the-replaced-file).
+	d.m.focus = FocusResults
+	loadCmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if loadCmd == nil {
+		t.Fatalf("selecting an affected path row must emit a preview-load Cmd (D-24)")
+	}
+	if !d.m.hasSelected || d.m.selected.Path != path {
+		t.Fatalf("selecting a path row must drive selectAndLoad with that path (D-24); selected=%+v", d.m.selected)
 	}
 }
 

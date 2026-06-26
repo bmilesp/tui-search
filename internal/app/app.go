@@ -477,15 +477,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.done.OK > 0 {
 			m.undoStore = msg.snapshot
 			m.setHasUndo(true)
-			// D-24: a successful write makes the replaced text no longer match the
-			// original query, so the inline [old][new] diff is stale — CLEAR it (and the
-			// derive result that backs it) so the results return to plain rows the user
-			// can step through and inspect in the preview pane. Placed AFTER the undo
-			// store is assigned + armed above so the regression guard is STRUCTURAL
-			// (T-05-30): undoStore/hasUndo are never touched here, so the just-applied
-			// batch stays reversible. The OK==0 path (all skipped/errored) wrote nothing
-			// and falls through untouched — its diff and any prior undo are unchanged.
-			m.results.SetDiff(nil)
+			// D-24 (refined): a successful write makes the replaced text no longer match
+			// the original query, so the per-line [old][new] diff/context is STALE — it
+			// would render the now-gone pre-replace lines. Instead of clearing to plain
+			// rows (which still showed those stale lines), COLLAPSE the results to the
+			// affected FILE PATHS ONLY: one selectable row per written file (msg.done.Written,
+			// the batch that was actually applied — NOT a re-run of the old query). Selecting
+			// a path row drives the existing preview-load seam so the user opens the file and
+			// sees the REPLACED content. This is a transient summary state: a new search
+			// (Reset) or undo (D-25 re-run) leaves it. Placed AFTER the undo store is assigned
+			// + armed above so the regression guard is STRUCTURAL (T-05-30): undoStore/hasUndo
+			// are never touched here, so the just-applied batch stays reversible. The OK==0
+			// path (all skipped/errored) wrote nothing and falls through untouched — its diff
+			// and any prior undo are unchanged.
+			m.results.SetAppliedFiles(msg.done.Written)
 			m.latestEdits = nil
 		}
 		return m, nil
@@ -681,16 +686,27 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.ExcludeMatch()
 		case key.Matches(msg, m.keys.ExcludeFile):
 			m.results.ExcludeFile()
-		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.Replacement() != "":
+		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.Replacement() != "" && !m.results.PostApply():
 			// Replace-all CTA (RPL-05/D-03): the replace field is always present (D-01
 			// amended), so Enter on the results pane is the destructive CTA whenever a
 			// NON-EMPTY replacement is typed — it gathers the included edit set (Task 2
 			// projection) and opens the mandatory Confirm Replace modal. With an EMPTY
 			// replacement Enter falls through to Submit (open the selected result), per
 			// D-18 (empty replacement = plain results). NO write happens here; apply
-			// fires ONLY on Enter inside that modal.
+			// fires ONLY on Enter inside that modal. D-24: SUPPRESSED in the post-apply
+			// summary state — the inline diff is gone (collapsed to path rows), so Enter
+			// there selects an affected path to preview (the Submit branch below) rather
+			// than re-opening a confirm over a stale/empty batch.
 			return m.openConfirm()
 		case key.Matches(msg, m.keys.Submit):
+			// D-24: in the post-apply summary state the cursor sits on an affected-file
+			// PATH row (no match metadata). Selecting it drives the SAME preview-load seam
+			// with a path-only synthetic match (line 1, no submatch) so the user opens the
+			// just-written file and sees the REPLACED content. Checked BEFORE SelectedMatch
+			// because applied rows are not match rows.
+			if path, ok := m.results.SelectedPath(); ok {
+				return m.selectAndLoad(search.Match{Path: path, LineNumber: 1})
+			}
 			// Open the selected result: set selection + emit the load Cmd off the
 			// Update loop (SC-4). Other nav keys above fall through to `return m,nil`
 			// and emit no load (D-01: load only on explicit open, never on cursor

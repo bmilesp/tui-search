@@ -134,6 +134,9 @@ func ApplyBatch(files []FileEdits) ReplaceDoneMsg {
 			done.SkippedTOCTOU = append(done.SkippedTOCTOU, fe.Path)
 		case applied:
 			done.OK++
+			// D-24: record the path of every successfully written file (in batch order)
+			// so the post-apply results pane can collapse to exactly the affected files.
+			done.Written = append(done.Written, fe.Path)
 		}
 	}
 	return done

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
+	"tui-search/internal/search"
 	"tui-search/internal/theme"
 	"tui-search/internal/workspace"
 )
@@ -535,6 +538,93 @@ func TestCtrlZFullProgramKeepsQuery(t *testing.T) {
 				t.Fatalf("Ctrl+Z (%s) edited the focused query = %q, want unchanged %q (D-26 — the focused textinput must NOT consume the chord)", name, got, "foobar")
 			}
 		})
+	}
+}
+
+// TestPostApplyShowsAffectedPathsFullProgram (D-24 refined): drives a real apply
+// end-to-end through the FULL teatest Program against an on-disk file, then asserts the
+// post-apply render. After Ctrl+R → Enter (confirm) writes the file, the results pane
+// must collapse to the affected FILE PATH ONLY: the rendered frame shows the post-apply
+// header ("replaced 1 file") and the file's name, and NO LONGER renders the original
+// matched-line context ("foo bar baz"). Selecting that path row then drives the preview
+// load so the user can inspect the replaced content, and the undo batch stays armed.
+func TestPostApplyShowsAffectedPathsFullProgram(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "target.go")
+	if err := os.WriteFile(file, []byte("foo bar baz\n"), 0o644); err != nil {
+		t.Fatalf("seed file: %v", err)
+	}
+
+	// Build a Model with the REAL apply/read seams (so the apply genuinely writes the
+	// on-disk file and snapshots it for undo) but a stubbed rg launch so no subprocess
+	// spawns. Pre-seed a single match on the real file + a non-empty replacement, then
+	// derive the inline diff so Ctrl+R has an included batch.
+	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{dir}}, dir, false)
+	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd { return nil }
+	m.results.Reset()
+	m.results.AddBegin(file)
+	m.results.AddMatches([]search.Match{{Path: file, LineNumber: 1, Line: "foo bar baz", Submatches: []search.ByteRange{{Start: 4, End: 7}}}})
+	m.results.Finish(1)
+	m.searchbar.SetQuery("bar")
+	m.searchbar.SetReplacement("QUX")
+
+	// Derive the inline diff synchronously (the debounced derive is normally armed by a
+	// replace keystroke; here the replacement was pre-seeded) so the Ctrl+R confirm gate
+	// has an included batch. Run the off-loop derive Cmd to its ReplaceBatchMsg and deliver
+	// it through Update, exactly as the live loop would.
+	m.replaceEpoch++
+	derive := m.deriveNow(m.replaceEpoch)
+	if batch := derive(); batch != nil {
+		mm, _ := m.Update(batch)
+		m = mm.(Model)
+	}
+
+	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(120, 40))
+	tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	// Pre-apply: the inline diff renders the original matched-line context.
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		return bytes.Contains(b, []byte("foo")) && bytes.Contains(b, []byte("bar"))
+	}, teatest.WithDuration(2*time.Second))
+
+	// Ctrl+R opens the Confirm Replace modal; Enter commits the write (single commit point).
+	tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	// Post-apply: the results collapse to the affected file path only — the header reads
+	// "replaced 1 file" and the stale matched-line context ("foo bar baz") is gone (the
+	// per-line diff rows are removed). The affected path itself is asserted on the final
+	// model below (a long absolute path is end-truncated in the narrow pane, so the
+	// rendered frame shows its leading component rather than the basename).
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		return bytes.Contains(b, []byte("replaced 1 file")) &&
+			!bytes.Contains(b, []byte("foo bar baz"))
+	}, teatest.WithDuration(2*time.Second))
+
+	// Focus the results pane and select the affected path row → drives the preview load.
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab}) // searchbar → results
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	tm.Send(tea.Quit())
+	fm := tm.FinalModel(t, teatest.WithFinalTimeout(2*time.Second)).(Model)
+
+	// The on-disk file was actually replaced (RPL-07) and the undo batch is armed (D-25/D-26).
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("read replaced file: %v", err)
+	}
+	if string(got) != "foo QUX baz\n" {
+		t.Fatalf("apply must have written the replacement to disk; got %q", string(got))
+	}
+	if !fm.hasUndo || fm.undoStore == nil {
+		t.Fatalf("the undo batch must stay armed after the post-apply collapse (D-25/D-26)")
+	}
+	if applied := fm.results.AppliedPaths(); len(applied) != 1 || applied[0] != file {
+		t.Fatalf("the results must hold the affected file path post-apply (D-24); got %v", applied)
+	}
+	// Selecting the path row drove selectAndLoad with that path (preview shows replaced content).
+	if !fm.hasSelected || fm.selected.Path != file {
+		t.Fatalf("selecting an affected path row must drive the preview load for that path (D-24); selected=%+v", fm.selected)
 	}
 }
 

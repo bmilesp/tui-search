@@ -47,6 +47,7 @@ type ReplaceBatchMsg struct {
 // silently).
 type ReplaceDoneMsg struct {
 	OK            int      // files successfully written
+	Written       []string // paths successfully written, in batch order (D-24 post-apply summary)
 	SkippedTOCTOU []string // files changed on disk since derive (D-11)
 	SkippedBinary []string // binary/non-UTF8 files auto-excluded (D-14)
 	Errors        []string // per-file write errors
