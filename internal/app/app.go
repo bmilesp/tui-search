@@ -82,14 +82,11 @@ func (f Focus) Prev() Focus { return (f + focusCount - 1) % focusCount }
 
 // searchBarHeight is the outer height (border included) reserved for the search
 // bar at the top of the left column; the results list fills the remaining left
-// height. Three labeled textinput fields (6 rows) + the 1-row toggle bar added in
-// Plan 02-03 + the rounded border (2 rows) = 9.
-const searchBarHeight = 9
-
-// replaceRowHeight is the extra outer height the search-bar region needs when the
-// replace field is open: 1 row for its lavender label + 1 row for the textinput
-// (D-01). Added to searchBarHeight in relayout when ReplaceOpen() is true.
-const replaceRowHeight = 2
+// height. Four labeled textinput fields — query, replace, include, exclude (8
+// rows) — + the 1-row toggle bar + the rounded border (2 rows) = 11. The replace
+// row is PERMANENT (D-01 amended — no toggle), so its 2 rows are always budgeted
+// here rather than conditionally added in relayout.
+const searchBarHeight = 11
 
 // Model is the root application model. It owns focus, window dimensions, the
 // search epoch/cancel/stream state, and a spinner; it fans resize events out to
@@ -477,15 +474,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Reveal/toggle the replace row (D-01 AMENDED). RevealReplace is bound to
-	// `ctrl+h` — a NON-printable chord — so unlike the removed bare-`r` open it is
-	// safe to handle focus-INDEPENDENTLY: it never collides with typing a literal
-	// character into a focused field (D-15). Tab also reaches the replace field once
-	// it is open (SubReplace joins the sub-focus cycle), and a mouse click on the
-	// collapsed row reveals it (D-16) — all three share the revealReplace() seam.
-	if key.Matches(msg, m.keys.RevealReplace) {
-		return m.revealReplace()
-	}
+	// D-01 AMENDED: the replace row is PERMANENT — there is no reveal/toggle key. The
+	// field is always present under the query and is reached purely by sub-focus
+	// navigation (Tab/↓ cycle: query→replace→include→exclude→toggles) or a mouse
+	// click on the replace row (D-16). No focus-independent key opens it.
 
 	// Pane-cycle works regardless of focus (Tab/Shift+Tab are non-printable chords).
 	// WidenLeft/NarrowLeft are bound to `]`/`[` — their original Phase 2 split-resize
@@ -538,11 +530,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.ExcludeMatch()
 		case key.Matches(msg, m.keys.ExcludeFile):
 			m.results.ExcludeFile()
-		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.ReplaceOpen():
-			// Replace-all CTA (RPL-05/D-03): when the replace field is open, Enter on
-			// the results pane is the destructive CTA — it gathers the included edit
-			// set (Task 2 projection) and opens the mandatory Confirm Replace modal.
-			// NO write happens here; apply fires ONLY on Enter inside that modal.
+		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.Replacement() != "":
+			// Replace-all CTA (RPL-05/D-03): the replace field is always present (D-01
+			// amended), so Enter on the results pane is the destructive CTA whenever a
+			// NON-EMPTY replacement is typed — it gathers the included edit set (Task 2
+			// projection) and opens the mandatory Confirm Replace modal. With an EMPTY
+			// replacement Enter falls through to Submit (open the selected result), per
+			// D-18 (empty replacement = plain results). NO write happens here; apply
+			// fires ONLY on Enter inside that modal.
 			return m.openConfirm()
 		case key.Matches(msg, m.keys.Submit):
 			// Open the selected result: set selection + emit the load Cmd off the
@@ -720,28 +715,14 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// revealReplace is the single reveal+focus seam for the replace row (D-01 AMENDED),
-// shared by Ctrl+H (handleKey) and a mouse click on the collapsed row (handleMouse,
-// D-16). It toggles the replace field open/closed and relays out the search-bar
-// region (its height changes by replaceRowHeight). On OPEN it focuses the search
-// bar and sub-focuses the replace field so it is immediately ready for typing
-// (reveal+focus), and kicks an initial derive when matches are present so the
-// inline diff appears as soon as a replacement is typed. On CLOSE it clears the
-// inline diff (back to the Phase 2 match render) — mirroring the removed bare-`r`
-// block's behavior exactly so nothing about the toggle semantics changed, only its
-// trigger.
-func (m Model) revealReplace() (tea.Model, tea.Cmd) {
-	m.searchbar.ToggleReplace()
-	m.relayout()
-	if !m.searchbar.ReplaceOpen() {
-		// Closing replace clears the inline diff so the results return to the Phase 2
-		// match render and no stale diff lingers.
-		m.results.SetDiff(nil)
-		m.latestEdits = nil
-		return m, nil
-	}
-	// Reveal+focus: land focus on the search bar with the replace field active so the
-	// user can type immediately (D-01 amended "revealed/focused by Tab/click/Ctrl+H").
+// focusReplace lands focus on the always-present replace field (D-01 amended — the
+// replace row is permanent, so there is nothing to open). It is the focus seam a
+// mouse click on the replace row uses (handleMouse, D-16): it moves pane focus to
+// the search bar, sub-focuses the replace field so it is immediately ready for
+// typing, and kicks an initial derive when matches are present so the inline diff
+// appears as soon as a replacement is typed (the D-18 empty-replacement guard in
+// deriveNow still keeps the diff hidden until a non-empty replacement is entered).
+func (m Model) focusReplace() (tea.Model, tea.Cmd) {
 	m.focus = FocusSearchBar
 	m.searchbar.FocusReplace()
 	if m.results.MatchRowCount() > 0 {
@@ -1027,14 +1008,10 @@ func (m *Model) relayout() {
 		return
 	}
 
-	// Left column: search bar on top (fixed-ish), results fills the remainder.
-	// When the replace field is open it adds 2 rows (label + input) under the query
-	// (D-01), so the search-bar region grows and the results region shrinks.
+	// Left column: search bar on top (fixed height — it always includes the permanent
+	// replace row, D-01 amended), results fills the remainder.
 	leftInner := lay.LeftInnerWidth
 	sbHeight := searchBarHeight
-	if m.searchbar.ReplaceOpen() {
-		sbHeight += replaceRowHeight
-	}
 	searchInnerH := sbHeight - borderThickness
 	resultsOuterH := lay.BodyHeight - sbHeight
 	resultsInnerH := resultsOuterH - borderThickness

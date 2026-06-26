@@ -73,30 +73,25 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 	return cmd()
 }
 
-// TestCtrlHTogglesReplaceField verifies Ctrl+H reveals/toggles the replace field
-// (D-01 AMENDED) and that bare `r` is now LITERAL text, never a toggle (D-15). It
-// supersedes the removed TestRTogglesReplaceField (bare-`r` open was removed
-// because it collided with typing `r` into the focused search query).
-func TestCtrlHTogglesReplaceField(t *testing.T) {
+// TestReplacePermanentAndReachable verifies the replace field is PERMANENT (D-01
+// amended — no toggle): there is no open/close state, bare `r` is literal text and
+// never a toggle (D-15), and the field is reached purely by sub-focus navigation.
+func TestReplacePermanentAndReachable(t *testing.T) {
 	d := newReplaceDriver(t, nil)
-	// From the results pane, bare `r` must NOT toggle replace (bare-r removed).
+	// From the results pane, bare `r` does nothing special (no reveal anymore).
 	d.m.focus = FocusResults
-	if d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("replace should start closed")
-	}
+	startFocus := d.m.focus
 	d.step(tea.KeyPressMsg{Code: 'r', Text: "r"})
-	if d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("bare r must NOT open the replace field (D-01 amended)")
+	if d.m.focus != startFocus {
+		t.Fatalf("bare r must NOT change focus / reveal the replace field (D-01 amended)")
 	}
-	// Ctrl+H reveals it (and focuses the search bar with the replace field active).
-	d.step(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if !d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("Ctrl+H should open the replace field")
-	}
-	// A second Ctrl+H closes it.
-	d.step(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if d.m.searchbar.ReplaceOpen() {
-		t.Fatalf("second Ctrl+H should close the replace field")
+
+	// The replace field is reached by sub-focus navigation: focus the search bar and
+	// step the sub-focus down once → replace.
+	d.m.focus = FocusSearchBar
+	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
+	if d.m.searchbar.SubFocus() != panes.SubReplace {
+		t.Fatalf("the first sub-focus step should reach the replace field; got %v", d.m.searchbar.SubFocus())
 	}
 }
 
@@ -106,7 +101,6 @@ func TestDeriveEmitsBatchAndLoadsDiff(t *testing.T) {
 	path := "/x/a.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
 	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
-	d.m.searchbar.ToggleReplace()
 	d.m.searchbar.SetReplacement("QUX")
 
 	// Fire the debounce → derive Cmd → ReplaceBatchMsg.
@@ -148,7 +142,6 @@ func TestStaleBatchDropped(t *testing.T) {
 	path := "/x/b.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar\n")})
 	d.seedMatch(path, "foo bar", []search.ByteRange{{Start: 4, End: 7}})
-	d.m.searchbar.ToggleReplace()
 	d.m.searchbar.SetReplacement("Z")
 	// Bump the epoch to a known value, then deliver a batch with a stale epoch.
 	d.m.scheduleDerive() // replaceEpoch is now N
@@ -166,7 +159,6 @@ func TestBlockedPatternKeepsSearch(t *testing.T) {
 	path := "/x/c.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo\n")})
 	d.seedMatch(path, "foo", []search.ByteRange{{Start: 0, End: 3}})
-	d.m.searchbar.ToggleReplace()
 	d.m.searchbar.SetReplacement("X")
 	// A lookahead is valid Rust-regex but uncompilable in Go RE2 → D-05 block.
 	d.m.searchbar.SetQuery("(?=foo)")
@@ -202,8 +194,7 @@ func TestEmptyReplacementShowsPlainResults(t *testing.T) {
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
 	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
 
-	// Open replace over the existing query, replacement left EMPTY.
-	d.m.searchbar.ToggleReplace()
+	// The replace field is permanent; leave the replacement EMPTY (D-18).
 	d.m.searchbar.SetReplacement("")
 
 	// Run the derive: an empty replacement must short-circuit to an empty PerFile,

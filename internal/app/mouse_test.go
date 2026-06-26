@@ -5,13 +5,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"tui-search/internal/panes"
 	"tui-search/internal/search"
 )
 
 // Wave 5 tests for native mouse support (D-16): click-to-focus panes, click the
-// collapsed replace row to reveal+focus it, and mouse-wheel scroll over results.
-// The pure paneAt(x,y,w,h,leftPct,replaceOpen) geometry helper is table-tested
-// with NO tea model (PaneAtPure).
+// (always-present, D-01 amended) replace row to focus it, and mouse-wheel scroll
+// over results. The pure paneAt(x,y,w,h,leftPct) geometry helper is table-tested
+// with NO tea model.
 
 // mouseClick builds a left-button click at (x,y).
 func mouseClick(x, y int) tea.MouseClickMsg {
@@ -27,26 +28,28 @@ func mouseWheel(x, y int, btn tea.MouseButton) tea.MouseWheelMsg {
 // coordinates: left search-bar band, left results band, right preview column, and
 // out-of-bounds (help row / beyond frame) → zoneNone.
 func TestPaneAtPure(t *testing.T) {
-	// 120x40 frame, 30% left split → LeftWidth = 36. searchBarHeight = 9, so
-	// rows 0..8 in the left column are the search bar; rows 9..(BodyHeight-1) are
-	// results; the help row is the last frame row (y = h-1 = 39); BodyHeight = 39.
+	// 120x40 frame, 30% left split → LeftWidth = 36. searchBarHeight = 11 (the
+	// permanent replace row, D-01 amended), so rows 0..10 in the left column are the
+	// search bar band — rows 3..4 are the replace sub-band — and rows 11..(BodyHeight
+	// -1) are results; the help row is the last frame row (y = h-1 = 39).
 	const w, h, leftPct = 120, 40, 30
 	cases := []struct {
-		name        string
-		x, y        int
-		replaceOpen bool
-		want        mouseZone
+		name string
+		x, y int
+		want mouseZone
 	}{
-		{"search bar band", 5, 2, false, zoneSearchBar},
-		{"results band", 5, 20, false, zoneResults},
-		{"preview column", 80, 20, false, zonePreview},
-		{"help row", 5, 39, false, zoneNone},
-		{"below frame", 5, 100, false, zoneNone},
-		{"right of frame", 200, 5, false, zoneNone},
+		{"query band", 5, 2, zoneSearchBar},
+		{"replace sub-band", 5, 3, zoneReplaceRow},
+		{"include band", 5, 6, zoneSearchBar},
+		{"results band", 5, 20, zoneResults},
+		{"preview column", 80, 20, zonePreview},
+		{"help row", 5, 39, zoneNone},
+		{"below frame", 5, 100, zoneNone},
+		{"right of frame", 200, 5, zoneNone},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := paneAt(c.x, c.y, w, h, leftPct, c.replaceOpen)
+			got := paneAt(c.x, c.y, w, h, leftPct)
 			if got != c.want {
 				t.Fatalf("paneAt(%d,%d) = %v; want %v", c.x, c.y, got, c.want)
 			}
@@ -77,25 +80,24 @@ func TestClickFocus(t *testing.T) {
 	}
 }
 
-// TestClickRevealsReplace asserts that with replace closed, a click on the
-// search-bar band reveals + focuses the replace row (the documented click target
-// for "reveal the replace row"), and arms a derive when matches exist.
-func TestClickRevealsReplace(t *testing.T) {
+// TestClickFocusesReplaceRow asserts that clicking the (always-present, D-01
+// amended) replace sub-band focuses the search bar AND sub-focuses the replace
+// field — no reveal/open semantics — and arms a derive when matches exist.
+func TestClickFocusesReplaceRow(t *testing.T) {
 	m := newRoutingModel(t)
 	seedOneMatch(&m, "/x/a.go", "alpha")
-	if m.searchbar.ReplaceOpen() {
-		t.Fatalf("replace must start closed")
-	}
-	mm, cmd := m.handleMouse(mouseClick(5, 2))
+
+	// Click the replace sub-band (rows 3..4 in the left column).
+	mm, cmd := m.handleMouse(mouseClick(5, 3))
 	m = mm.(Model)
-	if !m.searchbar.ReplaceOpen() {
-		t.Fatalf("clicking the search-bar band (replace closed) should reveal the replace row")
-	}
 	if m.focus != FocusSearchBar {
-		t.Fatalf("reveal should focus the search bar; got %v", m.focus)
+		t.Fatalf("clicking the replace row should focus the search bar; got %v", m.focus)
+	}
+	if m.searchbar.SubFocus() != panes.SubReplace {
+		t.Fatalf("clicking the replace row should sub-focus the replace field; got %v", m.searchbar.SubFocus())
 	}
 	if cmd == nil {
-		t.Fatalf("revealing with matches present should arm an initial derive (cmd != nil)")
+		t.Fatalf("focusing the replace row with matches present should arm an initial derive (cmd != nil)")
 	}
 }
 

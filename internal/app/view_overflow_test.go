@@ -31,15 +31,15 @@ func viewLines(m Model) []string {
 }
 
 // TestViewHeightFitsTerminalEmptyReplacement asserts the composed app View is
-// EXACTLY the terminal height (no vertical overflow) when the replace row is open
-// but the replacement is empty (D-18 plain-results state) — the menu/status bar
-// must never be pushed off the bottom (FIX A).
+// EXACTLY the terminal height (no vertical overflow) when the permanent replace row
+// is present but the replacement is empty (D-18 plain-results state) — the
+// menu/status bar must never be pushed off the bottom (FIX A).
 func TestViewHeightFitsTerminalEmptyReplacement(t *testing.T) {
 	const w, h = 120, 40
 	m := newOverflowModel(t, w, h)
 
-	// Populate a multi-file result set, then open replace with an EMPTY replacement
-	// (D-18: plain search rows, no diff).
+	// Populate a multi-file result set; the permanent replace row holds an EMPTY
+	// replacement (D-18: plain search rows, no diff).
 	m.results.Reset()
 	m.results.AddBegin("a.go")
 	m.results.AddMatches([]search.Match{
@@ -51,7 +51,7 @@ func TestViewHeightFitsTerminalEmptyReplacement(t *testing.T) {
 		{Path: "b.go", LineNumber: 9, Line: "beta match three", Submatches: []search.ByteRange{{Start: 0, End: 4}}},
 	})
 	m.results.Finish(3)
-	mm, _ := m.revealReplace()
+	mm, _ := m.focusReplace()
 	m = mm.(Model)
 
 	lines := viewLines(m)

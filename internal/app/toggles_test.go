@@ -186,8 +186,10 @@ func TestSubFocusDownInsideSearchBar(t *testing.T) {
 	if d.m.focus != FocusSearchBar {
 		t.Fatalf("↓ inside the search bar must NOT change the pane focus")
 	}
-	if d.m.searchbar.SubFocus() != panes.SubInclude {
-		t.Fatalf("↓ should move sub-focus query→include; got %v", d.m.searchbar.SubFocus())
+	// The replace row is permanent (D-01 amended), so the first ↓ stop after the
+	// query is the replace field (query→replace→include→exclude→toggles).
+	if d.m.searchbar.SubFocus() != panes.SubReplace {
+		t.Fatalf("↓ should move sub-focus query→replace; got %v", d.m.searchbar.SubFocus())
 	}
 
 	// Tab leaves to the next pane.

@@ -5,14 +5,14 @@ import (
 )
 
 // mouseZone is the pane a mouse coordinate maps to (D-16). zoneReplaceRow is the
-// sub-band of the search-bar region where the replace field renders when open; a
-// click there focuses the search bar (and, when replace is closed, reveals it).
+// sub-band of the (always-present, D-01 amended) search-bar region where the
+// replace field renders; a click there focuses the replace field specifically.
 type mouseZone int
 
 const (
 	zoneNone       mouseZone = iota // help row / outside the frame — no focus change
 	zoneSearchBar                   // the search-bar band (query/glob/toggle rows)
-	zoneReplaceRow                  // the replace field's sub-band when open
+	zoneReplaceRow                  // the replace field's sub-band
 	zoneResults                     // the results list band
 	zonePreview                     // the right preview column
 )
@@ -21,14 +21,25 @@ const (
 // (D-16, Claude's discretion — 3 lines feels natural and matches common editors).
 const wheelStep = 3
 
+// replaceRowBand describes where the (always-present, D-01 amended) replace field
+// renders WITHIN the search-bar band, as zero-based rows from the band top:
+// row 0 is the pane's top border, rows 1-2 are the query label+input, and rows 3-4
+// are the replace label+input. A click in [replaceRowTop, replaceRowTop+
+// replaceRowHeight) focuses the replace field specifically; the rest of the band
+// focuses the search bar generally.
+const (
+	replaceRowTop    = 3 // first row of the replace sub-band (after border + query rows)
+	replaceRowHeight = 2 // the replace label + textinput
+)
+
 // paneAt is the PURE mouse hit-test (D-16 / T-05-11): it maps a zero-based cell
 // coordinate (x,y) onto the 3-pane layout using the SAME computeLayout geometry the
 // render uses, so a click can never focus a pane the user did not visibly click.
-// It takes the frame size, the split percentage, and whether the replace row is
-// open (which grows the search-bar band by replaceRowHeight). It is fully
-// table-testable with no Bubble Tea model (PaneAtPure). Out-of-bounds coordinates
-// and the help-bar row return zoneNone (no focus change, no stray reveal).
-func paneAt(x, y, w, h, leftPct int, replaceOpen bool) mouseZone {
+// It takes the frame size and the split percentage; the replace row is always
+// present (D-01 amended), so the search-bar band is a fixed searchBarHeight tall.
+// It is fully table-testable with no Bubble Tea model. Out-of-bounds coordinates
+// and the help-bar row return zoneNone (no focus change).
+func paneAt(x, y, w, h, leftPct int) mouseZone {
 	lay := computeLayout(w, h, leftPct)
 	if lay.TooSmall {
 		return zoneNone
@@ -45,16 +56,12 @@ func paneAt(x, y, w, h, leftPct int, replaceOpen bool) mouseZone {
 	if x >= lay.LeftWidth {
 		return zonePreview
 	}
-	// Left column: the search-bar band sits on top, the results list below it. The
-	// band grows by replaceRowHeight when the replace field is open (mirrors
-	// relayout). The replace field renders in the LAST replaceRowHeight rows of the
-	// open band → zoneReplaceRow; the rest of the band → zoneSearchBar.
-	sbHeight := searchBarHeight
-	if replaceOpen {
-		sbHeight += replaceRowHeight
-	}
-	if y < sbHeight {
-		if replaceOpen && y >= sbHeight-replaceRowHeight {
+	// Left column: the fixed-height search-bar band sits on top, the results list
+	// below it. Within the band, the replace field's sub-band (rows
+	// [replaceRowTop, replaceRowTop+replaceRowHeight)) maps to zoneReplaceRow so a
+	// click there focuses the replace field; the rest of the band → zoneSearchBar.
+	if y < searchBarHeight {
+		if y >= replaceRowTop && y < replaceRowTop+replaceRowHeight {
 			return zoneReplaceRow
 		}
 		return zoneSearchBar
@@ -64,36 +71,26 @@ func paneAt(x, y, w, h, leftPct int, replaceOpen bool) mouseZone {
 }
 
 // handleMouse routes a native Bubble Tea v2 mouse event (D-16). A LEFT click moves
-// focus to the clicked pane; clicking the collapsed replace row (or the search-bar
-// band while replace is closed) reveals + focuses the replace row via the SAME
-// revealReplace() seam Ctrl+H uses. A mouse-wheel event over the results band
-// scrolls the results cursor by wheelStep rows. Mouse input NEVER opens a modal or
-// fires apply — it only moves focus, reveals the replace row, or scrolls
-// (T-05-11). Any event in zoneNone (help row / out of bounds) is a no-op.
+// focus to the clicked pane; clicking the (always-present, D-01 amended) replace
+// row focuses the replace field specifically — there is no reveal/open semantics
+// anymore. A mouse-wheel event over the results band scrolls the results cursor by
+// wheelStep rows. Mouse input NEVER opens a modal or fires apply — it only moves
+// focus or scrolls (T-05-11). Any event in zoneNone (help row / out of bounds) is a
+// no-op.
 func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch e := msg.(type) {
 	case tea.MouseClickMsg:
 		if e.Button != tea.MouseLeft {
-			return m, nil // only the left button focuses/reveals
+			return m, nil // only the left button focuses
 		}
-		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct, m.searchbar.ReplaceOpen())
+		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)
 		switch zone {
 		case zoneReplaceRow:
-			// Clicking the replace row focuses the search bar; if it was somehow closed
-			// (defensive) the reveal seam opens it.
-			if !m.searchbar.ReplaceOpen() {
-				return m.revealReplace()
-			}
-			m.focus = FocusSearchBar
-			m.searchbar.FocusReplace()
-			return m, nil
+			// Clicking the replace row focuses the search bar and sub-focuses the replace
+			// field (like clicking any field) — no reveal/open semantics (D-01 amended).
+			return m.focusReplace()
 		case zoneSearchBar:
-			// Clicking the search-bar band reveals + focuses the replace row when it is
-			// closed (the documented "click to reveal the replace row" affordance,
-			// D-16); when it is already open the click just focuses the search bar.
-			if !m.searchbar.ReplaceOpen() {
-				return m.revealReplace()
-			}
+			// Clicking elsewhere in the search-bar band just focuses the search bar.
 			m.focus = FocusSearchBar
 			return m, nil
 		case zoneResults:
@@ -106,7 +103,7 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // zoneNone — no focus change
 
 	case tea.MouseWheelMsg:
-		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct, m.searchbar.ReplaceOpen())
+		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)
 		if zone != zoneResults {
 			return m, nil // wheel only scrolls over the results list
 		}

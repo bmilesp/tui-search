@@ -59,7 +59,6 @@ func (d *confirmDriver) seedReplaceStateSimple(path, line string, sm search.Byte
 	d.m.results.AddMatches([]search.Match{{Path: path, LineNumber: 1, Line: line, Submatches: []search.ByteRange{sm}}})
 	d.m.results.Finish(1)
 	d.m.searchbar.SetQuery("bar")
-	d.m.searchbar.ToggleReplace()
 	d.m.searchbar.SetReplacement("QUX")
 	// A derive result the included projection draws from (one edit for the one row).
 	d.m.latestEdits = []replace.FileEdits{{

@@ -72,8 +72,9 @@ func TestQueryTrim(t *testing.T) {
 	}
 }
 
-// TestSubFocusWrap verifies NextSubFocus/PrevSubFocus cycle through the four
-// positions query→include→exclude→toggleBar and wrap (P2-D15).
+// TestSubFocusWrap verifies NextSubFocus/PrevSubFocus cycle through the five
+// positions query→replace→include→exclude→toggleBar and wrap (P2-D15, D-01
+// amended: the replace row is permanent, so SubReplace is always in the cycle).
 func TestSubFocusWrap(t *testing.T) {
 	b := newTestSearchBar()
 
@@ -82,7 +83,7 @@ func TestSubFocusWrap(t *testing.T) {
 		t.Fatalf("default SubFocus() = %v, want SubQuery", got)
 	}
 
-	wantForward := []SubFocusPos{SubInclude, SubExclude, SubToggleBar, SubQuery}
+	wantForward := []SubFocusPos{SubReplace, SubInclude, SubExclude, SubToggleBar, SubQuery}
 	for i, want := range wantForward {
 		b.NextSubFocus()
 		if got := b.SubFocus(); got != want {
@@ -90,7 +91,7 @@ func TestSubFocusWrap(t *testing.T) {
 		}
 	}
 
-	wantBackward := []SubFocusPos{SubToggleBar, SubExclude, SubInclude, SubQuery}
+	wantBackward := []SubFocusPos{SubToggleBar, SubExclude, SubInclude, SubReplace, SubQuery}
 	for i, want := range wantBackward {
 		b.PrevSubFocus()
 		if got := b.SubFocus(); got != want {
@@ -108,19 +109,23 @@ func TestSubFocusFocusesActiveInput(t *testing.T) {
 	if !b.query.Focused() {
 		t.Fatalf("query should be focused at default sub-focus")
 	}
-	b.NextSubFocus() // → include
+	b.NextSubFocus() // → replace (permanent, D-01 amended)
 	if b.query.Focused() {
-		t.Fatalf("query should be blurred after moving to include")
+		t.Fatalf("query should be blurred after moving to replace")
 	}
+	if !b.replace.Focused() {
+		t.Fatalf("replace should be focused after NextSubFocus")
+	}
+	b.NextSubFocus() // → include
 	if !b.include.Focused() {
-		t.Fatalf("include should be focused after NextSubFocus")
+		t.Fatalf("include should be focused after second NextSubFocus")
 	}
 	b.NextSubFocus() // → exclude
 	if !b.exclude.Focused() {
-		t.Fatalf("exclude should be focused after second NextSubFocus")
+		t.Fatalf("exclude should be focused after third NextSubFocus")
 	}
 	b.NextSubFocus() // → toggleBar: no textinput focused
-	if b.query.Focused() || b.include.Focused() || b.exclude.Focused() {
+	if b.query.Focused() || b.include.Focused() || b.exclude.Focused() || b.replace.Focused() {
 		t.Fatalf("no textinput should be focused on the toggle bar")
 	}
 }
@@ -161,7 +166,9 @@ func TestToggleFlips(t *testing.T) {
 // flips the focused toggle.
 func TestToggleBarNavAndFlip(t *testing.T) {
 	b := newTestSearchBar()
-	// Move to the toggle bar.
+	// Move to the toggle bar (query→replace→include→exclude→toggleBar — 4 advances,
+	// D-01 amended adds the permanent replace stop).
+	b.NextSubFocus()
 	b.NextSubFocus()
 	b.NextSubFocus()
 	b.NextSubFocus()
@@ -218,49 +225,26 @@ func TestToggleBarRendersLabels(t *testing.T) {
 	}
 }
 
-// TestReplaceClosedByDefault verifies a fresh SearchBar has the replace field
-// closed: ReplaceOpen() is false and the View renders no replace row (D-01).
-func TestReplaceClosedByDefault(t *testing.T) {
+// TestReplaceAlwaysRenders verifies the replace row is PERMANENT (D-01 amended —
+// no toggle): a fresh SearchBar renders the "Replace" label unconditionally in
+// View, with no open/close state.
+func TestReplaceAlwaysRenders(t *testing.T) {
 	b := newTestSearchBar()
-	if b.ReplaceOpen() {
-		t.Fatalf("fresh SearchBar should have replace closed")
-	}
 	out := b.View(true)
-	if containsStr(out, "replace:") {
-		t.Fatalf("closed replace should not render the replace prompt; got:\n%s", out)
+	if !containsStr(out, "Replace") {
+		t.Fatalf("the replace row should always render the Replace label; got:\n%s", out)
 	}
 }
 
-// TestToggleReplaceOpensAndJoinsFSM verifies ToggleReplace flips ReplaceOpen and,
-// when open, SubReplace becomes reachable via the sub-focus cycle; when closed it
-// is skipped (D-01).
-func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
+// TestSubReplaceAlwaysInCycle verifies SubReplace is an unconditional stop in the
+// sub-focus cycle (D-01 amended — the replace row is permanent): cycling forward
+// from the query reaches SubReplace within one lap, every time.
+func TestSubReplaceAlwaysInCycle(t *testing.T) {
 	b := newTestSearchBar()
-
-	// Closed: cycling never reaches SubReplace.
-	for i := 0; i < int(subFocusCount)+1; i++ {
-		b.NextSubFocus()
-		if b.SubFocus() == SubReplace {
-			t.Fatalf("SubReplace must be unreachable while replace is closed")
-		}
-	}
-
-	// Open: ToggleReplace turns it on and the field renders.
-	b.ToggleReplace()
-	if !b.ReplaceOpen() {
-		t.Fatalf("ToggleReplace should open the replace field")
-	}
-	out := b.View(true)
-	// The redundant "replace:" left-prompt was removed; the "Replace" label above
-	// the field is now the identifier that the replace row renders when open.
-	if !containsStr(out, "Replace") {
-		t.Fatalf("open replace should render the Replace label; got:\n%s", out)
-	}
-
-	// Cycling from query forward must now visit SubReplace within one full lap.
 	b.setSubFocus(SubQuery)
+
 	reached := false
-	for i := 0; i < int(subFocusCount)+1; i++ {
+	for i := 0; i < len(renderOrder); i++ {
 		b.NextSubFocus()
 		if b.SubFocus() == SubReplace {
 			reached = true
@@ -268,7 +252,14 @@ func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
 		}
 	}
 	if !reached {
-		t.Fatalf("SubReplace must be reachable via NextSubFocus while replace is open")
+		t.Fatalf("SubReplace must be reachable via NextSubFocus (it is a permanent stop)")
+	}
+
+	// It is the FIRST stop after the query (query→replace→…).
+	b.setSubFocus(SubQuery)
+	b.NextSubFocus()
+	if b.SubFocus() != SubReplace {
+		t.Fatalf("the first NextSubFocus from the query should land on SubReplace; got %v", b.SubFocus())
 	}
 }
 
@@ -276,26 +267,23 @@ func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
 // trimming — leading/trailing whitespace in a replacement is significant.
 func TestReplacementNotTrimmed(t *testing.T) {
 	b := newTestSearchBar()
-	b.ToggleReplace()
 	b.SetReplacement("  spaced  ")
 	if got := b.Replacement(); got != "  spaced  " {
 		t.Fatalf("Replacement() = %q, want %q (no trim)", got, "  spaced  ")
 	}
 }
 
-// TestToggleReplaceCloseResetsSubFocus verifies closing the replace field while it
-// is sub-focused moves the sub-focus back to SubQuery so the FSM never points at a
-// hidden field.
-func TestToggleReplaceCloseResetsSubFocus(t *testing.T) {
+// TestFocusReplaceSetsSubFocus verifies FocusReplace moves the sub-focus onto the
+// always-present replace field and focuses its textinput (D-01 amended — focus
+// only, no open).
+func TestFocusReplaceSetsSubFocus(t *testing.T) {
 	b := newTestSearchBar()
-	b.ToggleReplace()
-	b.setSubFocus(SubReplace)
-	b.ToggleReplace() // close
-	if b.ReplaceOpen() {
-		t.Fatalf("second ToggleReplace should close the replace field")
+	b.FocusReplace()
+	if b.SubFocus() != SubReplace {
+		t.Fatalf("FocusReplace should sub-focus the replace field; got %v", b.SubFocus())
 	}
-	if b.SubFocus() != SubQuery {
-		t.Fatalf("closing replace while sub-focused should reset sub-focus to SubQuery; got %v", b.SubFocus())
+	if !b.replace.Focused() {
+		t.Fatalf("FocusReplace should focus the replace textinput")
 	}
 }
 

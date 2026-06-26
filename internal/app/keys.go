@@ -54,8 +54,7 @@ type keyMap struct {
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 
 	// Phase 5 (replace-engine) bindings.
-	RevealReplace key.Binding // ctrl+h — reveal+focus the replace row (RPL-01, D-01 AMENDED). A non-printable chord (NOT bare `r`) so it is safe even while a text field owns input (D-15); the old bare-`r` open collided with typing `r` into the search field.
-	ReplaceAll    key.Binding // enter — the replace-all CTA when replace mode is open (RPL-05, D-03). Shares "enter" with Submit; disambiguated by ReplaceOpen() + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
+	ReplaceAll   key.Binding // enter — the replace-all CTA (RPL-05, D-03). The replace field is always present (D-01 amended); shares "enter" with Submit, disambiguated by a non-empty replacement + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
 	ExcludeMatch  key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
 	ExcludeFile   key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 }
@@ -154,10 +153,6 @@ func newKeyMap() keyMap {
 			key.WithKeys("delete"),
 			key.WithHelp("del", "remove"),
 		),
-		RevealReplace: key.NewBinding(
-			key.WithKeys("ctrl+h"),
-			key.WithHelp("^h", "replace"),
-		),
 		ReplaceAll: key.NewBinding(
 			key.WithKeys("enter"),
 			key.WithHelp("⏎", "replace all"),
@@ -182,7 +177,7 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 // in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
 // space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.RevealReplace, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.ReplaceAll, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -192,7 +187,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.RevealReplace, k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
+		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

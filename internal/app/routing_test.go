@@ -52,9 +52,6 @@ func TestInputCaptures(t *testing.T) {
 	// Focus the search bar (a text field); sub-focus defaults to the query field.
 	m.focus = FocusSearchBar
 	startLeftPct := m.leftPct
-	if m.searchbar.ReplaceOpen() {
-		t.Fatalf("replace must start closed")
-	}
 
 	for _, ch := range []rune{'r', 'x', 'X', '[', ']', 'u'} {
 		m = stepKey(m, tea.KeyPressMsg{Code: ch, Text: string(ch)})
@@ -65,9 +62,6 @@ func TestInputCaptures(t *testing.T) {
 		if !containsRune(got, ch) {
 			t.Fatalf("query %q should contain literal %q (D-15 input capture)", got, string(ch))
 		}
-	}
-	if m.searchbar.ReplaceOpen() {
-		t.Fatalf("bare r in a focused field must NOT open the replace row (D-15)")
 	}
 	if m.leftPct != startLeftPct {
 		t.Fatalf("[/] in a focused field must NOT resize the split (D-15): leftPct %d→%d", startLeftPct, m.leftPct)
@@ -104,10 +98,9 @@ func TestHotkeysOnlyOffInput(t *testing.T) {
 	}
 }
 
-// TestRevealByTab asserts Tab cycles focus searchbar→results→preview and that
-// Ctrl+H reveals + focuses the replace row from any focus (ReplaceOpen flips and
-// the search-bar region grew).
-func TestRevealByTab(t *testing.T) {
+// TestTabCyclesPanes asserts Tab cycles pane focus searchbar→results→preview→
+// searchbar.
+func TestTabCyclesPanes(t *testing.T) {
 	m := newRoutingModel(t)
 	m.focus = FocusSearchBar
 
@@ -123,36 +116,35 @@ func TestRevealByTab(t *testing.T) {
 	if m.focus != FocusSearchBar {
 		t.Fatalf("Tab from preview should wrap to searchbar; got %v", m.focus)
 	}
+}
 
-	// Ctrl+H reveals + focuses the replace row from the results pane.
-	m.focus = FocusResults
-	if m.searchbar.ReplaceOpen() {
-		t.Fatalf("replace must start closed")
+// TestSubFocusReachesReplace asserts the replace field is reachable purely by
+// sub-focus navigation within the search bar (↓ cycle: query→replace), with no
+// reveal key — the replace row is permanent (D-01 amended).
+func TestSubFocusReachesReplace(t *testing.T) {
+	m := newRoutingModel(t)
+	m.focus = FocusSearchBar
+	if m.searchbar.SubFocus() != panes.SubQuery {
+		t.Fatalf("default sub-focus should be the query; got %v", m.searchbar.SubFocus())
 	}
-	m = stepKey(m, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if !m.searchbar.ReplaceOpen() {
-		t.Fatalf("Ctrl+H should reveal the replace row")
-	}
-	if m.focus != FocusSearchBar {
-		t.Fatalf("Ctrl+H should focus the search bar; got %v", m.focus)
-	}
+	// ↓ moves the sub-focus down within the search bar; the first stop is replace.
+	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.searchbar.SubFocus() != panes.SubReplace {
-		t.Fatalf("Ctrl+H should sub-focus the replace field; got %v", m.searchbar.SubFocus())
+		t.Fatalf("the first sub-focus step from the query should land on replace; got %v", m.searchbar.SubFocus())
 	}
 }
 
-// TestNoBareR asserts bare r from FocusResults does NOT open the replace row (the
-// bare-r open binding is removed), while Ctrl+H does.
-func TestNoBareR(t *testing.T) {
+// TestNoCtrlHReveal asserts that with the replace row permanent (D-01 amended)
+// there is no reveal key: bare `r` from the results pane is a no-op (literal text
+// only fires in a field), and Ctrl+H carries no special replace semantics.
+func TestNoCtrlHReveal(t *testing.T) {
 	m := newRoutingModel(t)
 	m.focus = FocusResults
-	m = stepKey(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
-	if m.searchbar.ReplaceOpen() {
-		t.Fatalf("bare r must NOT open the replace row (D-01 amended: bare-r removed)")
-	}
+	startFocus := m.focus
+	// Ctrl+H no longer reveals/toggles anything — focus and sub-focus are unchanged.
 	m = stepKey(m, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if !m.searchbar.ReplaceOpen() {
-		t.Fatalf("Ctrl+H should open the replace row")
+	if m.focus != startFocus {
+		t.Fatalf("Ctrl+H must not change focus now that the replace row is permanent; got %v", m.focus)
 	}
 }
 
