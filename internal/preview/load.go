@@ -96,28 +96,36 @@ func ReadAndHighlight(epoch int, m search.Match, innerW, innerH int, style *chro
 		return PreviewErrMsg{Epoch: epoch}
 	}
 
+	lines, lexed, notice := classifyAndHighlight(b, filepath.Base(m.Path), style)
+	return PreviewLoadedMsg{
+		Epoch:      epoch,
+		Lines:      lines,
+		LineNumber: m.LineNumber,
+		Submatches: m.Submatches,
+		Lexed:      lexed,
+		Notice:     notice,
+	}
+}
+
+// classifyAndHighlight is the shared classify→highlight core used by BOTH ReadAndHighlight
+// (original-file preview) and ReplaceLoadCmd (the D-30 in-memory replaced preview). Given
+// file bytes, the base filename (for lexer selection), and the theme-derived Chroma style,
+// it applies the IDENTICAL degrade gates — D-09 size/long-line and D-08 binary/non-UTF8 →
+// plain (control-stripped) lines + the verbatim notice — and otherwise whole-file
+// Chroma-highlights, falling back to the plain path on any lex/format failure. It returns
+// the per-line rendered content, whether Chroma lexed it, and the degrade notice ("" when
+// none). Factoring it here guarantees the replaced preview degrades identically to the
+// original preview (T-05-12-ID): post-apply bytes are highlighted exactly as original bytes,
+// so a crafted replacement cannot emit raw escapes the original path would have stripped.
+func classifyAndHighlight(b []byte, filename string, style *chroma.Style) (lines []string, lexed bool, notice string) {
 	// --- D-09: size / longest-line degrade (checked BEFORE any lex work) -------
 	if len(b) > maxBytes || longestLineCells(b) > maxLineCells {
-		return PreviewLoadedMsg{
-			Epoch:      epoch,
-			Lines:      plainLines(b),
-			LineNumber: m.LineNumber,
-			Submatches: m.Submatches,
-			Lexed:      false,
-			Notice:     noticeLarge,
-		}
+		return plainLines(b), false, noticeLarge
 	}
 
 	// --- D-08: binary / non-UTF8 degrade --------------------------------------
 	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-		return PreviewLoadedMsg{
-			Epoch:      epoch,
-			Lines:      plainLines(b),
-			LineNumber: m.LineNumber,
-			Submatches: m.Submatches,
-			Lexed:      false,
-			Notice:     noticeBinary,
-		}
+		return plainLines(b), false, noticeBinary
 	}
 
 	// --- Normal UTF-8 path: whole-file Chroma lex once → per-line colored lines.
@@ -125,20 +133,13 @@ func ReadAndHighlight(epoch int, m search.Match, innerW, innerH int, style *chro
 	// strings) correctly colored; TTY16m resets ANSI per line so the pane can slice
 	// the result freely (Pattern 1 / Pitfall 2). On any lex/format failure we fall
 	// back to the plain (control-stripped) path with Lexed=false.
-	lines, lexed := highlightFile(string(b), filepath.Base(m.Path), style)
-	if !lexed {
+	hl, ok := highlightFile(string(b), filename, style)
+	if !ok {
 		// Plain fallback: strip control bytes (T-03-01-01) since these bytes did not
 		// pass through Chroma's SGR-controlled output.
-		lines = plainLines(b)
+		return plainLines(b), false, ""
 	}
-	return PreviewLoadedMsg{
-		Epoch:      epoch,
-		Lines:      lines,
-		LineNumber: m.LineNumber,
-		Submatches: m.Submatches,
-		Lexed:      lexed,
-		Notice:     "",
-	}
+	return hl, true, ""
 }
 
 // highlightFile lexes the whole file once with a theme-derived Chroma style and

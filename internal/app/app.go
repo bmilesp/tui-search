@@ -320,6 +320,22 @@ func (m Model) selectAndLoad(sel search.Match) (tea.Model, tea.Cmd) {
 	m.selected = sel
 	m.hasSelected = true
 	m.previewEpoch++
+
+	// D-30 / D-06 (preview==apply): when the replace field is NON-EMPTY and a derive
+	// exists for this file, preview the in-memory would-be result — apply the SAME
+	// FileEdits the inline diff/on-disk apply use (udiff.ApplyBytes) and paint the
+	// replaced spans highlighted. ReplaceLoadCmd writes NOTHING and falls back to the
+	// original bytes on a Hash/TOCTOU mismatch. An EMPTY replacement (or no matching
+	// derive) keeps the original-file LoadCmd path (D-10 unchanged).
+	if m.searchbar.Replacement() != "" {
+		for _, fe := range m.latestEdits {
+			if fe.Path == sel.Path {
+				cmd := preview.ReplaceLoadCmd(m.previewEpoch, sel, fe, m.lastInnerW, m.lastInnerH, m.chromaStyle)
+				return m, cmd
+			}
+		}
+	}
+
 	cmd := preview.LoadCmd(m.previewEpoch, sel, m.lastInnerW, m.lastInnerH, m.chromaStyle)
 	return m, cmd
 }
