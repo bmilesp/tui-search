@@ -222,11 +222,14 @@ preservation).
   restores the original bytes, re-running the search re-finds the matches, and
   because the replace field still holds text, the D-22 re-derive renders the
   `[old][new]` diff again — the user is back to the pre-apply "pending replace" view.
-- **D-26:** **`Ctrl+U` undoes the last replace, focus-independent (any pane).** A
-  Ctrl-combo is safe even while a text field is focused (D-15). It is added ALONGSIDE
-  the existing focus-gated bare **`u`** (results pane only) — mirroring the
-  Ctrl+R / results-Enter pairing for replace. (`Ctrl+Z` was rejected: it sends
-  SIGTSTP / suspends the app in most terminals.)
+- **D-26:** **`Ctrl+Z` undoes the last replace, focus-independent (any pane).**
+  Chosen (revised 2026-06-26) over Ctrl+U for cross-app muscle-memory — `Ctrl+Z` is
+  the universal undo for non-terminal users. It is safe HERE because Bubble Tea runs
+  the terminal in raw mode (ISIG off), so `Ctrl+Z` is delivered as a key event, not a
+  SIGTSTP signal — the app must bind it to undo and **never return `tea.Suspend`**, so
+  it does NOT background the process. A Ctrl-combo is safe even while a text field is
+  focused (D-15). Added ALONGSIDE the existing focus-gated bare **`u`** (results pane
+  only) — mirroring the Ctrl+R / results-Enter pairing for replace.
 
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
