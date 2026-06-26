@@ -54,8 +54,7 @@ type keyMap struct {
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 
 	// Phase 5 (replace-engine) bindings.
-	ReplaceAll     key.Binding // enter — the replace-all CTA (RPL-05, D-03). The replace field is always present (D-01 amended); shares "enter" with Submit, disambiguated by a non-empty replacement + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
-	ReplaceTrigger key.Binding // ctrl+r — focus-INDEPENDENT find-&-replace trigger (D-23). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so it opens the Confirm Replace modal (RPL-05/D-03) from anywhere — distinct from ReplaceAll ("enter", the results-pane CTA). Guarded on a non-empty replacement + a derived batch so it never opens an empty confirm.
+	ReplaceTrigger key.Binding // ctrl+r — the SOLE find-&-replace trigger (D-23 AMENDED). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so it opens the Confirm Replace modal (RPL-05/D-03) from anywhere. Guarded on a non-empty replacement + a derived batch so it never opens an empty confirm. The results-pane Enter no longer opens the confirm modal — it loads the selected file into the preview (select-to-preview, D-23 amended).
 	ExcludeMatch   key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
 	ExcludeFile    key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 	CycleScope     key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
@@ -157,10 +156,6 @@ func newKeyMap() keyMap {
 			key.WithKeys("delete"),
 			key.WithHelp("del", "remove"),
 		),
-		ReplaceAll: key.NewBinding(
-			key.WithKeys("enter"),
-			key.WithHelp("⏎", "replace all"),
-		),
 		ReplaceTrigger: key.NewBinding(
 			key.WithKeys("ctrl+r"),
 			key.WithHelp("ctrl+r", "replace all"),
@@ -204,7 +199,7 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 // in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
 // space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.ReplaceAll, k.Undo, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.ReplaceTrigger, k.Undo, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -214,7 +209,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceAll, k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.UndoTrigger, k.OpenFolders, k.CycleScope},
+		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.UndoTrigger, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

@@ -492,6 +492,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// and any prior undo are unchanged.
 			m.results.SetAppliedFiles(msg.done.Written)
 			m.latestEdits = nil
+			// FIX 3 (post-apply arrow regression): the apply was triggered by Ctrl+R, which
+			// is focus-independent and is most often pressed while the SEARCH BAR is focused.
+			// After the collapse to the affected-paths list, leaving focus on the search bar
+			// meant the arrow keys drove the searchbar SUB-FOCUS cycle (query→replace→include
+			// →exclude→…, which wraps) instead of the visible applied-path list — read by the
+			// user as "arrows are flipped / do the wrong thing" in the post-apply view. Move
+			// focus to the RESULTS pane so ↑/↓ navigate the affected-path rows directly, in the
+			// natural direction (DOWN→later, UP→earlier), matching the normal results state.
+			m.focus = FocusResults
 		}
 		return m, nil
 
@@ -686,19 +695,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.results.ExcludeMatch()
 		case key.Matches(msg, m.keys.ExcludeFile):
 			m.results.ExcludeFile()
-		case key.Matches(msg, m.keys.ReplaceAll) && m.searchbar.Replacement() != "" && !m.results.PostApply():
-			// Replace-all CTA (RPL-05/D-03): the replace field is always present (D-01
-			// amended), so Enter on the results pane is the destructive CTA whenever a
-			// NON-EMPTY replacement is typed — it gathers the included edit set (Task 2
-			// projection) and opens the mandatory Confirm Replace modal. With an EMPTY
-			// replacement Enter falls through to Submit (open the selected result), per
-			// D-18 (empty replacement = plain results). NO write happens here; apply
-			// fires ONLY on Enter inside that modal. D-24: SUPPRESSED in the post-apply
-			// summary state — the inline diff is gone (collapsed to path rows), so Enter
-			// there selects an affected path to preview (the Submit branch below) rather
-			// than re-opening a confirm over a stale/empty batch.
-			return m.openConfirm()
 		case key.Matches(msg, m.keys.Submit):
+			// D-23 AMENDED: Ctrl+R is now the SOLE replace-all trigger. Enter on the
+			// results pane NO LONGER opens the Confirm Replace modal — it ALWAYS loads the
+			// selected row's file into the preview pane (select-to-preview), regardless of
+			// whether a non-empty replacement is typed. This removes the confusing
+			// "Enter in the results triggers replace" behavior; the destructive apply now
+			// fires only through the Ctrl+R → confirm modal gate (handleKey, isCtrlChord).
+			//
 			// D-24: in the post-apply summary state the cursor sits on an affected-file
 			// PATH row (no match metadata). Selecting it drives the SAME preview-load seam
 			// with a path-only synthetic match (line 1, no submatch) so the user opens the
@@ -708,10 +712,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.selectAndLoad(search.Match{Path: path, LineNumber: 1})
 			}
 			// Open the selected result: set selection + emit the load Cmd off the
-			// Update loop (SC-4). Other nav keys above fall through to `return m,nil`
-			// and emit no load (D-01: load only on explicit open, never on cursor
-			// movement). selectAndLoad is the single reusable seam Phase 6 left-click
-			// will call too (D-02).
+			// Update loop (SC-4). The center-on-match seam scrolls the preview to the
+			// matched line. Other nav keys above fall through to `return m,nil` and emit
+			// no load (D-01: load only on explicit open, never on cursor movement).
+			// selectAndLoad is the single reusable seam Phase 6 left-click will call too (D-02).
 			if sel, ok := m.results.SelectedMatch(); ok {
 				return m.selectAndLoad(sel)
 			}

@@ -73,21 +73,50 @@ func (d *confirmDriver) seedReplaceStateSimple(path, line string, sm search.Byte
 	d.m.focus = FocusResults
 }
 
-// TestReplaceAllOpensConfirmWithoutWriting asserts the replace-all key opens the
-// Confirm Replace modal and that NO write (applyFn call) happens before Enter
-// (RPL-05/D-03 — the confirm gate). This is the phase's primary data-safety test.
+// TestReplaceAllOpensConfirmWithoutWriting asserts the replace-all trigger (Ctrl+R,
+// the SOLE trigger per D-23 amended) opens the Confirm Replace modal and that NO write
+// (applyFn call) happens before Enter (RPL-05/D-03 — the confirm gate). This is the
+// phase's primary data-safety test.
 func TestReplaceAllOpensConfirmWithoutWriting(t *testing.T) {
 	d := newConfirmDriver(t)
 	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
 
-	// Press the replace-all key (Enter, results-focused, replace open, not a field).
-	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Ctrl+R is the SOLE replace-all trigger (D-23 amended); results-pane Enter now
+	// only previews. Ctrl+R is focus-independent, so it opens the confirm from here.
+	d.step(ctrlR)
 
 	if !d.m.confirmOpen() {
-		t.Fatalf("replace-all should open the confirm modal")
+		t.Fatalf("Ctrl+R should open the confirm modal")
 	}
 	if d.applyCalls != 0 {
 		t.Fatalf("NO write must occur before Enter; applyFn called %d times", d.applyCalls)
+	}
+}
+
+// TestResultsEnterPreviewsNotConfirm asserts the D-23-amended behavior: pressing
+// Enter on a results MATCH row loads that file into the preview (select-to-preview)
+// and does NOT open the confirm modal, even with a non-empty replacement derived. The
+// destructive confirm is reachable ONLY via Ctrl+R now.
+func TestResultsEnterPreviewsNotConfirm(t *testing.T) {
+	path := "/x/a.go"
+	d := newConfirmDriver(t)
+	d.seedReplaceStateSimple(path, "foo bar baz", search.ByteRange{Start: 4, End: 7})
+	// Cursor starts on the file header; one MoveDown lands on the match row.
+	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
+
+	cmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if d.m.confirmOpen() {
+		t.Fatalf("results-pane Enter must NOT open the confirm modal (D-23 amended)")
+	}
+	if d.applyCalls != 0 {
+		t.Fatalf("results-pane Enter must never write; applyFn called %d times", d.applyCalls)
+	}
+	if cmd == nil {
+		t.Fatalf("results-pane Enter on a match row must emit a preview-load Cmd (select-to-preview)")
+	}
+	if !d.m.hasSelected || d.m.selected.Path != path {
+		t.Fatalf("results-pane Enter must select the cursored match for preview; selected=%+v ok=%v", d.m.selected, d.m.hasSelected)
 	}
 }
 
@@ -96,7 +125,7 @@ func TestReplaceAllOpensConfirmWithoutWriting(t *testing.T) {
 func TestEscCancelsConfirmWithoutWriting(t *testing.T) {
 	d := newConfirmDriver(t)
 	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
-	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+	d.step(ctrlR) // open confirm (D-23 amended: Ctrl+R is the sole trigger)
 
 	d.step(tea.KeyPressMsg{Code: tea.KeyEsc})
 
@@ -114,7 +143,7 @@ func TestEnterInConfirmAppliesOnce(t *testing.T) {
 	path := "/x/a.go"
 	d := newConfirmDriver(t)
 	d.seedReplaceStateSimple(path, "foo bar baz", search.ByteRange{Start: 4, End: 7})
-	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+	d.step(ctrlR) // open confirm (D-23 amended: Ctrl+R is the sole trigger)
 
 	// Enter inside the confirm modal commits → applyFn Cmd.
 	cmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -148,7 +177,7 @@ func TestEnterInConfirmAppliesOnce(t *testing.T) {
 func TestConfirmModalCapturesKeys(t *testing.T) {
 	d := newConfirmDriver(t)
 	d.seedReplaceStateSimple("/x/a.go", "foo bar baz", search.ByteRange{Start: 4, End: 7})
-	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+	d.step(ctrlR) // open confirm (D-23 amended: Ctrl+R is the sole trigger)
 
 	d.step(tea.KeyPressMsg{Code: 'j', Text: "j"})
 

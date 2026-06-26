@@ -65,9 +65,9 @@ func (d *undoDriver) step(msg tea.Msg) tea.Cmd {
 }
 
 // applyBatch seeds one match row + a derive result for path/line, opens the confirm
-// modal via the replace-all CTA, and commits with Enter — running the apply Cmd to
-// completion and delivering its applyResultMsg so the undo batch arms. content is the
-// fixture the read seam returns (the snapshot source).
+// modal via Ctrl+R (the SOLE replace-all trigger, D-23 amended), and commits with Enter
+// — running the apply Cmd to completion and delivering its applyResultMsg so the undo
+// batch arms. content is the fixture the read seam returns (the snapshot source).
 func (d *undoDriver) applyBatch(path, line, content string, sm search.ByteRange) {
 	d.files[path] = []byte(content)
 	d.m.results.Reset()
@@ -84,7 +84,7 @@ func (d *undoDriver) applyBatch(path, line, content string, sm search.ByteRange)
 	d.m.results.SetDiff(d.m.latestEdits)
 	d.m.focus = FocusResults
 
-	d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // open confirm
+	d.step(ctrlR)                                      // open confirm (D-23 amended: Ctrl+R sole trigger)
 	cmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter}) // commit → apply Cmd
 	d.step(runCmd(cmd))                                // deliver applyResultMsg → arm undo
 }
