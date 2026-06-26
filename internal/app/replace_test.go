@@ -240,6 +240,77 @@ func TestEmptyReplacementShowsPlainResults(t *testing.T) {
 	}
 }
 
+// TestSearchRerunReDerivesDiff verifies D-22: after a search re-run completes
+// (SummaryMsg), if the replace field holds a NON-EMPTY replacement, the model
+// re-arms the existing debounced derive so the inline [old][new] diff re-renders
+// over the FRESH results — the user does not retype in the replace field. The
+// search epoch must match so SummaryMsg is not dropped by the stale guard.
+func TestSearchRerunReDerivesDiff(t *testing.T) {
+	path := "/x/rerun.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+
+	// Align the search epoch so the SummaryMsg below is the live run, not stale.
+	epoch := d.m.searchEpoch
+
+	// Deliver a search-complete SummaryMsg: with a non-empty replacement the
+	// handler must return a re-derive Cmd (a deriveDebounceMsg tick), NOT nil.
+	reDerive := d.step(search.SummaryMsg{Epoch: epoch, Matches: 1})
+	dbMsg := runCmd(reDerive)
+	dd, ok := dbMsg.(deriveDebounceMsg)
+	if !ok {
+		t.Fatalf("a non-empty replacement must re-arm the derive after a re-run; got %T", dbMsg)
+	}
+
+	// Drive the debounce → off-loop derive → ReplaceBatchMsg → SetDiff.
+	offLoop := d.step(dd)
+	batch := runCmd(offLoop)
+	bm, ok := batch.(replace.ReplaceBatchMsg)
+	if !ok {
+		t.Fatalf("the re-armed derive should emit a ReplaceBatchMsg; got %T", batch)
+	}
+	d.step(bm)
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("the inline diff must re-render after a search re-run with a non-empty replacement (D-22)")
+	}
+	if len(d.m.latestEdits) == 0 {
+		t.Fatalf("the re-derive must repopulate latestEdits (D-22)")
+	}
+}
+
+// TestSearchRerunEmptyReplacementStaysPlain verifies D-22/D-18: a search re-run
+// that completes while the replacement is EMPTY must NOT arm a derive that paints
+// a diff — the results stay plain highlighted match rows. The SummaryMsg handler
+// returns no derive (or a derive yielding an empty PerFile), so rowHasRepl is false.
+func TestSearchRerunEmptyReplacementStaysPlain(t *testing.T) {
+	path := "/x/rerun-empty.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("") // empty — D-18 plain results
+
+	epoch := d.m.searchEpoch
+	reDerive := d.step(search.SummaryMsg{Epoch: epoch, Matches: 1})
+
+	// An empty replacement must not arm a diff-producing derive. If a Cmd is
+	// returned at all it must not paint a diff; the simplest contract is no Cmd.
+	if reDerive != nil {
+		// Defensive: if some Cmd is returned, running its chain must not paint a diff.
+		dbMsg := runCmd(reDerive)
+		if dd, ok := dbMsg.(deriveDebounceMsg); ok {
+			offLoop := d.step(dd)
+			if batch := runCmd(offLoop); batch != nil {
+				if bm, ok := batch.(replace.ReplaceBatchMsg); ok {
+					d.step(bm)
+				}
+			}
+		}
+	}
+	if rowHasRepl(d.m.results) {
+		t.Fatalf("an empty replacement must keep plain rows after a re-run (D-18 preserved)")
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()
