@@ -67,6 +67,12 @@ preservation).
   row revealed by clicking it, pressing Tab, or `Ctrl+H`** — NOT a bare `r`
   keypress. The original bare-`r` toggle collided with typing the letter `r` into
   the focused search field. Superseded by the focus-routing model in D-15.
+  **AMENDED AGAIN (verification feedback, 2026-06-26):** the replace row is **always
+  visible** — there is **NO toggle** at all (no `Ctrl+H`, no Tab-reveal, no
+  click-to-reveal open/close). It renders permanently directly under the search
+  query and is always part of the sub-focus cycle (search → replace → include →
+  exclude → toggles). An empty replace field shows plain search results per D-18.
+  Removes the `replaceOpen` state and the skip-when-closed FSM logic.
 - **D-02:** The **diff preview recomputes live as the user types** the replacement,
   **debounced** (~250ms — Claude's discretion, mirror the existing keystroke/search
   and autosave debounce). No explicit "preview" keypress required.
@@ -140,10 +146,10 @@ preservation).
   (cycle) or **mouse click**. This fixes the bare-`r` collision (D-01) and is the
   governing routing rule for every single-key binding in the phase.
 - **D-16:** **Mouse support.** **Clicking a pane focuses it** (search bar, results,
-  preview); clicking the collapsed replace row reveals + focuses it. The **results
-  pane scrolls with the mouse wheel** in addition to arrow keys. Uses Bubble Tea v2
-  native mouse events (per CLAUDE.md; bubblezone only if native hit-testing is
-  insufficient).
+  preview); clicking the (always-visible, per amended D-01) replace row focuses it.
+  The **results pane scrolls with the mouse wheel** in addition to arrow keys. Uses
+  Bubble Tea v2 native mouse events (per CLAUDE.md; bubblezone only if native
+  hit-testing is insufficient).
 - **D-17:** **Single-line results rows.** Each result/diff row renders on **one
   line**: a **line number**, then the context, with **overflow truncated by an
   ellipsis (…) — no wrapping**. This applies to both plain search rows and the
