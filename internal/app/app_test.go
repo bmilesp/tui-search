@@ -478,6 +478,66 @@ func TestFoldersModal(t *testing.T) {
 	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 }
 
+// ctrlRText / ctrlZText reproduce the REAL D-23 defect: some terminals deliver a
+// Ctrl-chord WITH the base letter in Text (legacy / modifyOtherKeys encodings). The
+// Bubble Tea key.Matches helper compares msg.String(), and String() returns the bare
+// letter ("r"/"z") when Text is non-empty — so key.Matches(msg, ReplaceTrigger/
+// UndoTrigger) returns FALSE and the chord falls THROUGH to the focused query
+// textinput, which inserts the letter (observed live: Ctrl+R appended/edited the
+// query instead of opening the confirm modal). The clean (Text=="") form already
+// routed correctly; this Text-bearing form is the load-bearing regression.
+var (
+	ctrlRText = tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl, Text: "r"}
+	ctrlZText = tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl, Text: "z"}
+)
+
+// TestCtrlRFullProgramKeepsQuery (D-23 / T-05-25): with the query field focused
+// through the FULL teatest Program path, Ctrl+R must NOT edit the query — neither the
+// clean chord nor the Text-bearing terminal variant. The query text stays exactly what
+// was typed; the focused textinput never receives the chord as input.
+func TestCtrlRFullProgramKeepsQuery(t *testing.T) {
+	for _, name := range []string{"clean", "withText"} {
+		t.Run(name, func(t *testing.T) {
+			tm := newTestModel(t)
+			tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
+			tm.Type("foobar")
+			if name == "clean" {
+				tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+			} else {
+				tm.Send(ctrlRText)
+			}
+			tm.Send(tea.Quit())
+			fm := tm.FinalModel(t, teatest.WithFinalTimeout(2*time.Second)).(Model)
+			if got := fm.searchbar.Query(); got != "foobar" {
+				t.Fatalf("Ctrl+R (%s) edited the focused query = %q, want unchanged %q (D-23 — the focused textinput must NOT consume the chord)", name, got, "foobar")
+			}
+		})
+	}
+}
+
+// TestCtrlZFullProgramKeepsQuery (D-23/D-26 / T-05-26): with the query field focused,
+// Ctrl+Z must never edit the query (no stray `z`) and never background the app — the
+// Program quits cleanly. Both the clean chord and the Text-bearing terminal variant.
+func TestCtrlZFullProgramKeepsQuery(t *testing.T) {
+	for _, name := range []string{"clean", "withText"} {
+		t.Run(name, func(t *testing.T) {
+			tm := newTestModel(t)
+			tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
+			tm.Type("foobar")
+			if name == "clean" {
+				tm.Send(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+			} else {
+				tm.Send(ctrlZText)
+			}
+			tm.Send(tea.Quit())
+			fm := tm.FinalModel(t, teatest.WithFinalTimeout(2*time.Second)).(Model)
+			if got := fm.searchbar.Query(); got != "foobar" {
+				t.Fatalf("Ctrl+Z (%s) edited the focused query = %q, want unchanged %q (D-26 — the focused textinput must NOT consume the chord)", name, got, "foobar")
+			}
+		})
+	}
+}
+
 // SC-1: app renders a 3-pane layout. We assert the rendered frame contains
 // box-drawing border characters for the bordered panes.
 func TestThreePaneRenders(t *testing.T) {
