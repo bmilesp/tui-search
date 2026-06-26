@@ -66,6 +66,14 @@ func (d *scopeDriver) step(msg tea.Msg) {
 	}
 }
 
+// fireSearchDebounce delivers the live searchDebounceMsg for the current searchToken,
+// simulating the ~250ms idle tick D-27 arms on a scope change. The debounced run flows
+// through afterControlChange → launchSearch, so the captured argv reflects the post-
+// change scope exactly as an Enter would (T-05-27).
+func (d *scopeDriver) fireSearchDebounce() {
+	d.step(searchDebounceMsg{token: d.m.searchToken})
+}
+
 // argvHasPath reports whether the captured argv contains the given path operand.
 func argvHasPath(args []string, p string) bool {
 	for _, a := range args {
@@ -169,8 +177,10 @@ func TestScopeCycleReRuns(t *testing.T) {
 	d.m.searchbar.SetQuery("foo")
 	d.m.searchbar.SetSubFocusForTest(panes.SubFolderScope)
 
-	// Cycle once → first folder (a). The search re-runs scoped to ONLY a.
+	// Cycle once → first folder (a). D-27: the scope change ARMS the debounced re-run —
+	// fire the tick, then the search re-runs scoped to ONLY a.
 	d.step(scopeCycleKey())
+	d.fireSearchDebounce()
 	if !argvHasPath(d.lastArgs, a) {
 		t.Fatalf("after scoping to folder a, argv should contain %q: %v (D-21)", a, d.lastArgs)
 	}
@@ -180,20 +190,24 @@ func TestScopeCycleReRuns(t *testing.T) {
 
 	// Cycle → second folder (b): argv contains only b.
 	d.step(scopeCycleKey())
+	d.fireSearchDebounce()
 	if !argvHasPath(d.lastArgs, b) || argvHasPath(d.lastArgs, a) {
 		t.Fatalf("after scoping to folder b, argv should contain only %q: %v (D-21)", b, d.lastArgs)
 	}
 
 	// Cycle → All: argv contains both folder paths again.
 	d.step(scopeCycleKey())
+	d.fireSearchDebounce()
 	if !argvHasPath(d.lastArgs, a) || !argvHasPath(d.lastArgs, b) {
 		t.Fatalf("after scoping back to All, argv should contain both folders: %v (D-21)", d.lastArgs)
 	}
 
-	// With an EMPTY query, cycling the scope launches NO search.
+	// With an EMPTY query, cycling the scope + firing the debounce launches NO search
+	// (afterControlChange short-circuits on the empty query — T-05-28).
 	d.m.searchbar.SetQuery("")
 	runsBefore := d.runs
 	d.step(scopeCycleKey())
+	d.fireSearchDebounce()
 	if d.runs != runsBefore {
 		t.Fatalf("cycling scope with an empty query must NOT launch a search: runs %d→%d (D-21)", runsBefore, d.runs)
 	}

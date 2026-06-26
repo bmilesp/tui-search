@@ -50,6 +50,15 @@ type (
 // (D-02 / Pitfall 6, mirrors saveDebounceMsg).
 type deriveDebounceMsg struct{ epoch int }
 
+// searchDebounceMsg is the deferred live-search signal armed by scheduleSearch (D-27).
+// Its token is checked against the model's latest searchToken so a stale tick
+// (superseded by a newer query/glob keystroke or toggle/scope change) is dropped
+// without launching — exactly mirroring saveDebounceMsg/deriveDebounceMsg. The actual
+// run flows through the EXISTING afterControlChange → launchSearch path (one engine),
+// so the empty-query/empty-scope short-circuits and the searchEpoch/context
+// cancellation are reused verbatim — no parallel search engine (T-05-27/T-05-28).
+type searchDebounceMsg struct{ token int }
+
 // modalKind is the modal-kind discriminator (RESEARCH OQ2 — RESOLVED): it
 // generalizes the Phase 4 single modalOpen bool so the folders dialog and the
 // Phase 5 confirm dialog share ONE capture-routing precedent without duplicating
@@ -106,6 +115,7 @@ type Model struct {
 
 	// Phase 2 search slice.
 	searchEpoch int                // bumped on every Enter; stamps the live run
+	searchToken int                // D-27 live-search debounce token; a stale searchDebounceMsg is dropped (mirrors saveToken)
 	cancel      context.CancelFunc // cancels the in-flight rg context
 	streamCh    chan tea.Msg       // current run's bounded message channel
 	spinner     spinner.Model      // cyan streaming indicator (P2-D08)
@@ -422,6 +432,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.deriveNow(msg.epoch)
 
+	// --- Live-search debounce (D-27, token-drop guard mirrors saveDebounceMsg) ----
+	case searchDebounceMsg:
+		if msg.token != m.searchToken {
+			return m, nil // a newer query/glob/toggle change superseded this tick — drop (T-05-27)
+		}
+		// Run the debounced search through the EXISTING immediate path so the empty-query
+		// short-circuit (Query()=="" → no launch) and the empty-scope short-circuit
+		// (scopedPaths()==0 → ShowEmptyPrompt + nil) stay identical, and the save snapshot
+		// is unchanged. afterControlChange bumps searchEpoch + cancels the in-flight ctx via
+		// launchSearch — ONE search path, no parallel engine (T-05-27/T-05-28).
+		return m.afterControlChange()
+
 	case replace.ReplaceBatchMsg:
 		if msg.Epoch != m.replaceEpoch {
 			return m, nil // stale debounced derive — drop (Pitfall 6 / T-05-04)
@@ -719,13 +741,13 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.ToggleCase):
 		m.searchbar.ToggleCase()
-		return m.afterControlChange()
+		return m, m.toggleChangeCmd()
 	case key.Matches(msg, m.keys.ToggleWord):
 		m.searchbar.ToggleWord()
-		return m.afterControlChange()
+		return m, m.toggleChangeCmd()
 	case key.Matches(msg, m.keys.ToggleRegex):
 		m.searchbar.ToggleRegex()
-		return m.afterControlChange()
+		return m, m.toggleChangeCmd()
 	}
 
 	// Toggle-bar sub-focus: ←/→ move among toggles, space flips the focused one.
@@ -739,7 +761,7 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case key.Matches(msg, m.keys.ExpandCollapse) && msg.String() == "space":
 			m.searchbar.FlipFocusedToggle()
-			return m.afterControlChange()
+			return m, m.toggleChangeCmd()
 		}
 	}
 
@@ -755,14 +777,13 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.CycleScope),
 			key.Matches(msg, m.keys.ExpandCollapse) && (msg.String() == "left" || msg.String() == "right"):
 			m.searchbar.CycleScope()
-			return m.afterControlChange()
+			return m, m.toggleChangeCmd()
 		}
 	}
 
 	// Forward every other key to the sub-focused field so `q` is literal (P2-D19).
-	// A glob edit re-runs the search when a query exists (UI-SPEC re-run on change).
-	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete
-	// actions are never debounced, only continuous text is.
+	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete actions
+	// are never debounced, only continuous text is.
 	typeCmd := m.searchbar.Update(msg)
 
 	// Typing in the replace field ARMS the debounced derive (D-02): the inline diff
@@ -774,11 +795,30 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	save := m.scheduleSave()
-	if onGlobField(m.searchbar.SubFocus()) && m.searchbar.Query() != "" {
-		launch := m.launchSearch()
-		return m, tea.Batch(typeCmd, launch, save)
+
+	// D-27: a query or glob keystroke ARMS the debounced live search (no Enter needed)
+	// rather than launching synchronously per keystroke. This replaces the prior
+	// immediate-launch glob branch so a fast typist spawns at most ONE live rg (the
+	// debounce coalesces the burst and the eventual launch cancels any in-flight run —
+	// T-05-27). The run flows through afterControlChange → launchSearch on the tick, so
+	// an empty/whitespace query never reaches rg (T-05-28); arming a tick for an empty
+	// query is harmless — the tick's afterControlChange short-circuits before launch.
+	if m.searchbar.SubFocus() == panes.SubQuery || onGlobField(m.searchbar.SubFocus()) {
+		searchCmd := m.scheduleSearch()
+		return m, tea.Batch(typeCmd, searchCmd, save)
 	}
 	return m, tea.Batch(typeCmd, save)
+}
+
+// toggleChangeCmd is the shared tail for a discrete toggle/scope change under D-27: it
+// saves IMMEDIATELY (a deliberate flip persists now, D-11) and ARMS the debounced live
+// search (so the change re-runs the search after the ~250ms idle window, like a
+// keystroke). It replaces the prior afterControlChange (which launched synchronously) so
+// toggle/scope changes share the SAME single debounced launch path as query/glob typing
+// (T-05-27) — Enter remains the only immediate trigger. Batches the immediate save with
+// the search-debounce tick.
+func (m *Model) toggleChangeCmd() tea.Cmd {
+	return tea.Batch(m.saveNow(), m.scheduleSearch())
 }
 
 // onGlobField reports whether the sub-focus is one of the two glob fields, where
@@ -1050,6 +1090,22 @@ func (m *Model) scheduleSave() tea.Cmd {
 	tok := m.saveToken
 	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
 		return saveDebounceMsg{token: tok}
+	})
+}
+
+// scheduleSearch arms a debounced live search (D-27): it bumps the search token,
+// captures it, and returns a tea.Tick that fires after the SAME ~250ms idle window the
+// save/derive debounces use. Only the latest token actually launches — a newer query/
+// glob keystroke or toggle/scope change supersedes an in-flight tick (T-05-27). It only
+// ARMS; the run flows through afterControlChange → launchSearch (the empty-query/empty-
+// scope short-circuits and the searchEpoch/context cancellation are reused verbatim, so
+// a debounce storm spawns at most one live rg). Mirrors scheduleSave/scheduleDerive
+// exactly — no parallel debounce concept is introduced.
+func (m *Model) scheduleSearch() tea.Cmd {
+	m.searchToken++
+	tok := m.searchToken
+	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
+		return searchDebounceMsg{token: tok}
 	})
 }
 

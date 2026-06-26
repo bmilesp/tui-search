@@ -631,6 +631,230 @@ func TestCtrlZInertWithoutBatch(t *testing.T) {
 	}
 }
 
+// --- D-27 live debounced search (plan 05-09 Task 2) -----------------------------
+//
+// These mirror the scheduleSave/scheduleDerive debounce template EXACTLY: a query/
+// glob keystroke (and a toggle/scope change) ARMS a searchDebounceMsg tick (a search-
+// token bump) without launching immediately; the tick then runs through the EXISTING
+// afterControlChange → launchSearch path (one engine), bumping searchEpoch + cancelling
+// the in-flight ctx. Enter still forces an immediate search. An empty query launches no
+// rg run. A non-empty replacement re-derives the diff via the existing reDeriveAfterRun.
+
+// TestQueryKeystrokeArmsSearchDebounce (D-27): a printable query keystroke arms the
+// search debounce (searchToken bumps, a searchDebounceMsg tick is produced) and does
+// NOT launch immediately (searchEpoch unchanged on the keystroke).
+func TestQueryKeystrokeArmsSearchDebounce(t *testing.T) {
+	path := "/x/q.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}}) // sets query "bar", scope "." non-empty
+
+	tokBefore := d.m.searchToken
+	epochBefore := d.m.searchEpoch
+
+	cmd := d.step(keyRune('z')) // a printable query keystroke (SubQuery is the default sub-focus)
+
+	if d.m.searchToken != tokBefore+1 {
+		t.Fatalf("a query keystroke must arm the search debounce; searchToken before=%d after=%d (want +1)", tokBefore, d.m.searchToken)
+	}
+	if d.m.searchEpoch != epochBefore {
+		t.Fatalf("a query keystroke must NOT launch immediately; searchEpoch before=%d after=%d (want unchanged — debounced)", epochBefore, d.m.searchEpoch)
+	}
+	if !batchProduces(cmd, func(msg tea.Msg) bool {
+		sd, ok := msg.(searchDebounceMsg)
+		return ok && sd.token == d.m.searchToken
+	}) {
+		t.Fatalf("the returned cmd batch must include a searchDebounceMsg tick with the just-bumped token %d", d.m.searchToken)
+	}
+}
+
+// TestSearchDebounceLaunches (D-27 / T-05-27): delivering the live searchDebounceMsg
+// launches the search (searchEpoch bumps, inFlight true) through the existing path; a
+// STALE searchDebounceMsg (a token behind) is dropped — no second launch.
+func TestSearchDebounceLaunches(t *testing.T) {
+	path := "/x/launch.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+
+	d.step(keyRune('z')) // arm the debounce (searchToken -> live value)
+	live := d.m.searchToken
+	epochBefore := d.m.searchEpoch
+
+	// Deliver the LIVE tick: the debounced launch runs.
+	d.step(searchDebounceMsg{token: live})
+	if d.m.searchEpoch != epochBefore+1 {
+		t.Fatalf("the live searchDebounceMsg must launch the search; searchEpoch before=%d after=%d (want +1)", epochBefore, d.m.searchEpoch)
+	}
+	if !d.m.inFlight {
+		t.Fatalf("a debounced launch must set inFlight true")
+	}
+
+	// Deliver a STALE tick (a token behind): it must be dropped — no second launch.
+	epochAfterLive := d.m.searchEpoch
+	d.step(searchDebounceMsg{token: live - 1})
+	if d.m.searchEpoch != epochAfterLive {
+		t.Fatalf("a stale searchDebounceMsg must be dropped (T-05-27); searchEpoch moved %d -> %d", epochAfterLive, d.m.searchEpoch)
+	}
+}
+
+// TestToggleAndGlobChangeArmDebounce (D-27 / T-05-27): flipping a toggle (alt+r) and
+// editing the include glob each ARM the search debounce (a searchDebounceMsg tick is
+// produced) rather than launching synchronously on the keystroke.
+func TestToggleAndGlobChangeArmDebounce(t *testing.T) {
+	t.Run("toggle arms debounce", func(t *testing.T) {
+		path := "/x/tog.go"
+		d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+		d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+
+		tokBefore := d.m.searchToken
+		epochBefore := d.m.searchEpoch
+		mdl, cmd := d.m.handleSearchBarKey(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}) // alt+r toggle regex
+		d.m = mdl.(Model)
+
+		if d.m.searchToken != tokBefore+1 {
+			t.Fatalf("a toggle flip must arm the search debounce; searchToken before=%d after=%d", tokBefore, d.m.searchToken)
+		}
+		if d.m.searchEpoch != epochBefore {
+			t.Fatalf("a toggle flip must NOT launch immediately; searchEpoch before=%d after=%d", epochBefore, d.m.searchEpoch)
+		}
+		if !batchProduces(cmd, func(msg tea.Msg) bool {
+			sd, ok := msg.(searchDebounceMsg)
+			return ok && sd.token == d.m.searchToken
+		}) {
+			t.Fatalf("a toggle flip must produce a searchDebounceMsg tick")
+		}
+	})
+
+	t.Run("glob edit arms debounce", func(t *testing.T) {
+		path := "/x/glob.go"
+		d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+		d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+		d.m.searchbar.SetSubFocusForTest(panes.SubInclude) // focus the include glob field
+
+		tokBefore := d.m.searchToken
+		epochBefore := d.m.searchEpoch
+		mdl, cmd := d.m.handleSearchBarKey(keyRune('g')) // type into the include glob
+		d.m = mdl.(Model)
+
+		if d.m.searchToken != tokBefore+1 {
+			t.Fatalf("a glob keystroke must arm the search debounce; searchToken before=%d after=%d", tokBefore, d.m.searchToken)
+		}
+		if d.m.searchEpoch != epochBefore {
+			t.Fatalf("a glob keystroke must NOT launch immediately (debounced now, not per-keystroke); searchEpoch before=%d after=%d", epochBefore, d.m.searchEpoch)
+		}
+		if !batchProduces(cmd, func(msg tea.Msg) bool {
+			sd, ok := msg.(searchDebounceMsg)
+			return ok && sd.token == d.m.searchToken
+		}) {
+			t.Fatalf("a glob keystroke must produce a searchDebounceMsg tick")
+		}
+	})
+}
+
+// TestEnterForcesImmediateSearch (D-27): Enter in the search field still forces an
+// IMMEDIATE search (searchEpoch bumps synchronously, inFlight true) — the debounce
+// never suppresses an explicit submit.
+func TestEnterForcesImmediateSearch(t *testing.T) {
+	path := "/x/enter.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+
+	epochBefore := d.m.searchEpoch
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if d.m.searchEpoch != epochBefore+1 {
+		t.Fatalf("Enter must force an IMMEDIATE search; searchEpoch before=%d after=%d (want +1, no debounce wait)", epochBefore, d.m.searchEpoch)
+	}
+	if !d.m.inFlight {
+		t.Fatalf("Enter must launch immediately (inFlight true)")
+	}
+}
+
+// TestEmptyQueryClearsNoRun (D-27 / T-05-28): an EMPTY query never launches an rg run
+// — neither on the keystroke nor when the armed debounce fires — and the results show
+// the empty/plain state (no full-tree scan).
+func TestEmptyQueryClearsNoRun(t *testing.T) {
+	d := newReplaceDriver(t, nil)
+	d.m.searchbar.SetQuery("") // empty query
+	d.m.searchbar.SetSubFocusForTest(panes.SubQuery)
+
+	epochBefore := d.m.searchEpoch
+	cmd := d.step(keyRune(' ')) // a keystroke that leaves the (trimmed) query empty
+
+	if d.m.searchEpoch != epochBefore {
+		t.Fatalf("an empty-query keystroke must not launch; searchEpoch before=%d after=%d", epochBefore, d.m.searchEpoch)
+	}
+
+	// Even firing the armed debounce must NOT launch (afterControlChange short-circuits
+	// on an empty query — no rg, no full-tree scan).
+	if batchProduces(cmd, func(msg tea.Msg) bool { _, ok := msg.(searchDebounceMsg); return ok }) {
+		d.step(searchDebounceMsg{token: d.m.searchToken})
+	}
+	if d.m.searchEpoch != epochBefore {
+		t.Fatalf("firing the debounce with an empty query must NOT launch a run (T-05-28); searchEpoch=%d want %d", d.m.searchEpoch, epochBefore)
+	}
+	if d.m.inFlight {
+		t.Fatalf("an empty query must never put a search in flight")
+	}
+}
+
+// TestDebouncedRunReDerivesDiff (D-27 + D-22): a debounced run that completes (a fresh
+// SummaryMsg on the live searchEpoch) re-derives the [old][new] diff via the existing
+// reDeriveAfterRun when the replace field holds text.
+func TestDebouncedRunReDerivesDiff(t *testing.T) {
+	path := "/x/rederive.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+
+	// Arm + fire the debounce so the search launches on a fresh epoch. launchSearch
+	// Reset()s the results (as a real re-run does), so re-stream the match the way rg
+	// would before the run completes.
+	d.step(keyRune('z'))
+	d.step(searchDebounceMsg{token: d.m.searchToken})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+
+	// The debounced run completes via the SAME SummaryMsg path → reDeriveAfterRun re-arms
+	// the derive (D-22). Drive that derive chain and assert the diff re-renders.
+	reDerive := d.step(search.SummaryMsg{Epoch: d.m.searchEpoch, Matches: 1})
+	dbMsg := runCmd(reDerive)
+	dd, ok := dbMsg.(deriveDebounceMsg)
+	if !ok {
+		t.Fatalf("a debounced run with a non-empty replacement must re-arm the derive (D-22); got %T", dbMsg)
+	}
+	offLoop := d.step(dd)
+	batch := runCmd(offLoop)
+	bm, ok := batch.(replace.ReplaceBatchMsg)
+	if !ok {
+		t.Fatalf("the re-armed derive should emit a ReplaceBatchMsg; got %T", batch)
+	}
+	d.step(bm)
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("a debounced run must re-derive the inline diff with a non-empty replacement (D-27/D-22)")
+	}
+}
+
+// batchProduces runs a (possibly batched) tea.Cmd and reports whether any produced
+// message satisfies pred. It recurses one level into tea.BatchMsg so a tea.Batch of
+// (typeCmd, searchDebounceTick, save) is searched for the debounce tick.
+func batchProduces(cmd tea.Cmd, pred func(tea.Msg) bool) bool {
+	if cmd == nil {
+		return false
+	}
+	msg := cmd()
+	if bm, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range bm {
+			if c == nil {
+				continue
+			}
+			if pred(c()) {
+				return true
+			}
+		}
+		return false
+	}
+	return pred(msg)
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()

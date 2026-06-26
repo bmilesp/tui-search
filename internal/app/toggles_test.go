@@ -46,6 +46,14 @@ func (d *toggleDriver) step(msg tea.Msg) {
 	d.m = mm.(Model)
 }
 
+// fireSearchDebounce delivers the live searchDebounceMsg for the current searchToken,
+// simulating the ~250ms idle tick that D-27 arms on a query/glob/toggle/scope change.
+// The debounced run flows through afterControlChange → launchSearch, so the captured
+// argv reflects the post-change search exactly as an Enter would (T-05-27).
+func (d *toggleDriver) fireSearchDebounce() {
+	d.step(searchDebounceMsg{token: d.m.searchToken})
+}
+
 func argvContains(args []string, want string) bool {
 	for _, a := range args {
 		if a == want {
@@ -87,8 +95,10 @@ func TestToggleWordThreadsFlag(t *testing.T) {
 		t.Fatalf("baseline argv should NOT contain -w; got %v", d.lastArgs)
 	}
 
-	// Flip whole-word via Alt+W; should re-run and now include -w.
+	// Flip whole-word via Alt+W; D-27 ARMS the debounced re-run — fire the tick, then
+	// the argv includes -w.
 	d.step(tea.KeyPressMsg{Code: 'w', Mod: tea.ModAlt})
+	d.fireSearchDebounce()
 	if !argvContains(d.lastArgs, "-w") {
 		t.Fatalf("after Alt+W argv should contain -w; got %v", d.lastArgs)
 	}
@@ -104,6 +114,7 @@ func TestToggleRegexRemovesF(t *testing.T) {
 	}
 
 	d.step(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+	d.fireSearchDebounce()
 	if argvContains(d.lastArgs, "-F") {
 		t.Fatalf("after Alt+R (regex ON) argv should NOT contain -F; got %v", d.lastArgs)
 	}
@@ -119,6 +130,7 @@ func TestToggleCaseFlagSwitch(t *testing.T) {
 	}
 
 	d.step(tea.KeyPressMsg{Code: 'c', Mod: tea.ModAlt})
+	d.fireSearchDebounce()
 	if !argvContains(d.lastArgs, "-s") || argvContains(d.lastArgs, "-i") {
 		t.Fatalf("after Alt+C (case ON) argv should contain -s not -i; got %v", d.lastArgs)
 	}
