@@ -397,6 +397,79 @@ func TestCtrlRNoWriteBeforeEnter(t *testing.T) {
 	}
 }
 
+// driveApply drives a confirmed apply through to the applyResultMsg: it injects an
+// applyFn returning the given ReplaceDoneMsg, opens the confirm modal, steps Enter so
+// applyNow fires, runs the apply Cmd to its applyResultMsg, and delivers it. The model
+// must already hold a derived batch (driveDerive) with a non-empty replacement. It
+// returns the delivered applyResultMsg for assertion.
+func (d *replaceDriver) driveApply(t *testing.T, done replace.ReplaceDoneMsg) {
+	t.Helper()
+	d.m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg { return done }
+	// Open the confirm modal from search focus via Ctrl+R (a derived batch exists).
+	d.m.focus = FocusSearchBar
+	d.step(ctrlR)
+	if d.m.modal != modalConfirm {
+		t.Fatalf("driveApply: Ctrl+R should open the confirm modal; modal=%v", d.m.modal)
+	}
+	// Enter inside the modal fires the single commit point → applyNow → applyResultMsg.
+	applyCmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	res := runCmd(applyCmd)
+	if _, ok := res.(applyResultMsg); !ok {
+		t.Fatalf("driveApply: expected applyResultMsg from the apply Cmd; got %T", res)
+	}
+	d.step(res)
+}
+
+// TestApplyClearsDiffKeepsUndo verifies D-24 + T-05-30: a successful apply (OK>0)
+// CLEARS the inline [old][new] diff and latestEdits so the user sees plain rows, while
+// the undo batch (undoStore/hasUndo) stays armed — losing the undo on apply is a
+// regression.
+func TestApplyClearsDiffKeepsUndo(t *testing.T) {
+	path := "/x/apply-clear.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("precondition: the inline diff should be painted before apply")
+	}
+
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+
+	if rowHasRepl(d.m.results) {
+		t.Fatalf("a successful apply must CLEAR the inline diff (D-24)")
+	}
+	if d.m.latestEdits != nil {
+		t.Fatalf("a successful apply must clear latestEdits (D-24); got %+v", d.m.latestEdits)
+	}
+	if !d.m.hasUndo {
+		t.Fatalf("a successful apply must keep the undo armed (regression guard T-05-30)")
+	}
+	if d.m.undoStore == nil {
+		t.Fatalf("a successful apply must keep undoStore non-nil (regression guard T-05-30)")
+	}
+}
+
+// TestApplyNoWriteKeepsDiff verifies the OK==0 path: an apply that wrote nothing (all
+// skipped/errored) must NOT clear the diff and must NOT arm a new undo — the prior view
+// is unchanged.
+func TestApplyNoWriteKeepsDiff(t *testing.T) {
+	path := "/x/apply-noop.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 0})
+
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("an apply that wrote nothing must keep the diff (OK==0)")
+	}
+	if d.m.hasUndo {
+		t.Fatalf("an apply that wrote nothing must NOT arm an undo (OK==0)")
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()
