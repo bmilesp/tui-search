@@ -5,6 +5,7 @@
 package panes
 
 import (
+	"path/filepath"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -37,8 +38,9 @@ const (
 	SubInclude
 	SubExclude
 	SubToggleBar
-	SubReplace    // D-01: a normal, always-present stop (the replace row is permanent)
-	subFocusCount // sentinel — number of sub-focus positions
+	SubReplace     // D-01: a normal, always-present stop (the replace row is permanent)
+	SubFolderScope // D-21: the per-folder scope selector — a non-textinput stop like SubToggleBar
+	subFocusCount  // sentinel — number of sub-focus positions
 )
 
 // renderOrder is the sub-focus traversal order in the EXACT top-to-bottom order
@@ -49,7 +51,11 @@ const (
 // 2 positions), so the cycle walks THIS slice rather than incrementing the enum —
 // otherwise down-arrow from Replace jumps back UP to Query instead of advancing to
 // Include.
-var renderOrder = []subFocus{SubQuery, SubReplace, SubInclude, SubExclude, SubToggleBar}
+// SubFolderScope is visited LAST (after the toggle bar, before wrapping to
+// SubQuery) so the scope selector — the bottom-most row in View — is the final stop
+// in the cycle; the enum VALUE order is unchanged (SubFolderScope is declared just
+// before subFocusCount so the Phase 2 positions are not renumbered).
+var renderOrder = []subFocus{SubQuery, SubReplace, SubInclude, SubExclude, SubToggleBar, SubFolderScope}
 
 // orderIndex returns f's position in renderOrder (0 if absent, defensive).
 func orderIndex(f subFocus) int {
@@ -95,6 +101,12 @@ type SearchBar struct {
 	caseSensitive bool // -s when true, -i when false (SRCH-03)
 	wholeWord     bool // -w when true (SRCH-04)
 	regex         bool // regex when true, -F (fixed-strings) when false (SRCH-05)
+
+	// D-21 per-folder scope selector state. scopeIndex 0 is the "All folders"
+	// sentinel (no folder filter — the default, current multi-folder behavior);
+	// scopeIndex i>0 selects scopeFolders[i-1], scoping the search to ONLY that path.
+	scopeFolders []string // the workspace folder paths (the selectable options)
+	scopeIndex   int       // 0 = All folders; i>0 = scopeFolders[i-1]
 }
 
 // NewSearchBar builds the search-bar from the injected Styles. Placeholders match
@@ -150,6 +162,54 @@ func (b SearchBar) Regex() bool { return b.regex }
 // trimmed: leading/trailing whitespace in a replacement is significant (D-01).
 func (b SearchBar) Replacement() string { return b.replace.Value() }
 
+// SetScopeFolders replaces the per-folder scope options with the current workspace
+// folder paths (D-21). It re-clamps scopeIndex to [0, len(folders)] so a stale index
+// (e.g. after a folder is removed) never overruns the new list — an empty list forces
+// scopeIndex=0 (All-only). The app reseeds this on launch and on every folder add/remove.
+func (b *SearchBar) SetScopeFolders(paths []string) {
+	b.scopeFolders = paths
+	if b.scopeIndex > len(b.scopeFolders) {
+		b.scopeIndex = 0
+	}
+}
+
+// CycleScope advances the scope selection one step, wrapping All → folder[0] → … →
+// folder[n-1] → All (D-21). The modulus is over len(folders)+1 to include the All
+// sentinel at index 0; an empty folder list keeps it pinned to All.
+func (b *SearchBar) CycleScope() {
+	b.scopeIndex = (b.scopeIndex + 1) % (len(b.scopeFolders) + 1)
+}
+
+// ScopePath returns the selected folder path, or "" when scope == All folders
+// (index 0) — the sentinel the app reads to decide whether to pass ONLY this folder
+// to search.BuildArgs or all workspace folder paths (D-21). It is defensive against
+// a stale index (returns "" if the index somehow overruns the current list).
+func (b SearchBar) ScopePath() string {
+	if b.scopeIndex <= 0 || b.scopeIndex > len(b.scopeFolders) {
+		return ""
+	}
+	return b.scopeFolders[b.scopeIndex-1]
+}
+
+// ScopeLabel returns the human-readable scope label: "All folders" at index 0, else
+// the selected folder's base name (the leaf directory) so the one-line selector stays
+// compact (D-21). The base name is chosen over the full path because workspace folders
+// are typically distinct project directories whose leaf name identifies them.
+func (b SearchBar) ScopeLabel() string {
+	p := b.ScopePath()
+	if p == "" {
+		return "All folders"
+	}
+	return filepath.Base(p)
+}
+
+// AnyTextInputFocusedForTest reports whether any of the search-bar textinputs is
+// currently focused — a read-only test seam used to assert that a non-textinput
+// sub-focus stop (SubToggleBar / SubFolderScope) captures no field input (D-15).
+func (b SearchBar) AnyTextInputFocusedForTest() bool {
+	return b.query.Focused() || b.include.Focused() || b.exclude.Focused() || b.replace.Focused()
+}
+
 // FocusReplace moves the sub-focus directly onto the always-present replace field
 // (D-01 amended — the replace row is permanent, so there is nothing to open). It is
 // the focus seam shared by Tab and a mouse click on the replace row: it re-targets
@@ -193,6 +253,9 @@ func (b *SearchBar) setSubFocus(f subFocus) {
 		// no textinput focused; activeToggle drives ←/→ + space.
 	case SubReplace:
 		b.replace.Focus()
+	case SubFolderScope:
+		// no textinput focused (mirrors SubToggleBar): the scope selector reacts to
+		// its own cycle key only, so typed letters are never captured here (D-15).
 	}
 }
 
@@ -239,6 +302,8 @@ func (b *SearchBar) Update(msg tea.Msg) tea.Cmd {
 		// no-op: the toggle bar consumes ←/→/space via the app, not text input.
 	case SubReplace:
 		b.replace, cmd = b.replace.Update(msg)
+	case SubFolderScope:
+		// no-op: the scope selector consumes its cycle key via the app, not text input.
 	}
 	return cmd
 }
@@ -308,6 +373,7 @@ func (b SearchBar) View(focused bool) string {
 		b.label("Exclude", SubExclude),
 		b.exclude.View(),
 		b.toggleBarView(),
+		b.scopeRowView(),
 	}
 	rows := lipgloss.JoinVertical(lipgloss.Left, parts...)
 	// Constrain the rendered pane to EXACTLY its allotted inner height (FIX A): the
@@ -332,6 +398,19 @@ func (b SearchBar) label(text string, owner subFocus) string {
 		return b.styles.FieldLabelActive.Render(text)
 	}
 	return b.styles.Base.Bold(true).Render(text)
+}
+
+// scopeRowView renders the 1-row folder-scope selector directly under the toggle
+// bar (D-21): a "Scope" label (lavender via the existing label helper when the
+// selector is sub-focused) followed by the current ScopeLabel() ("All folders" or
+// the selected folder's base name). Color comes ONLY from the injected styles (SC-5).
+func (b SearchBar) scopeRowView() string {
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		b.label("Scope", SubFolderScope),
+		" ",
+		b.styles.Base.Render(b.ScopeLabel()),
+	)
 }
 
 // toggleBarView renders the 1-row option toggle bar: Aa (case) · W (word) · .*

@@ -83,10 +83,11 @@ func (f Focus) Prev() Focus { return (f + focusCount - 1) % focusCount }
 // searchBarHeight is the outer height (border included) reserved for the search
 // bar at the top of the left column; the results list fills the remaining left
 // height. Four labeled textinput fields — query, replace, include, exclude (8
-// rows) — + the 1-row toggle bar + the rounded border (2 rows) = 11. The replace
-// row is PERMANENT (D-01 amended — no toggle), so its 2 rows are always budgeted
-// here rather than conditionally added in relayout.
-const searchBarHeight = 11
+// rows) — + the 1-row toggle bar + the 1-row folder-scope selector (D-21) + the
+// rounded border (2 rows) = 12. The replace row is PERMANENT (D-01 amended — no
+// toggle) and the scope selector is always present (D-21), so their rows are always
+// budgeted here rather than conditionally added in relayout.
+const searchBarHeight = 12
 
 // Model is the root application model. It owns focus, window dimensions, the
 // search epoch/cancel/stream state, and a spinner; it fans resize events out to

@@ -72,9 +72,10 @@ func TestQueryTrim(t *testing.T) {
 	}
 }
 
-// TestSubFocusWrap verifies NextSubFocus/PrevSubFocus cycle through the five
-// positions query→replace→include→exclude→toggleBar and wrap (P2-D15, D-01
-// amended: the replace row is permanent, so SubReplace is always in the cycle).
+// TestSubFocusWrap verifies NextSubFocus/PrevSubFocus cycle through the six
+// positions query→replace→include→exclude→toggleBar→folderScope and wrap (P2-D15,
+// D-01 amended: the replace row is permanent; D-21: the scope selector is the final
+// non-textinput stop before wrapping to query).
 func TestSubFocusWrap(t *testing.T) {
 	b := newTestSearchBar()
 
@@ -83,7 +84,7 @@ func TestSubFocusWrap(t *testing.T) {
 		t.Fatalf("default SubFocus() = %v, want SubQuery", got)
 	}
 
-	wantForward := []SubFocusPos{SubReplace, SubInclude, SubExclude, SubToggleBar, SubQuery}
+	wantForward := []SubFocusPos{SubReplace, SubInclude, SubExclude, SubToggleBar, SubFolderScope, SubQuery}
 	for i, want := range wantForward {
 		b.NextSubFocus()
 		if got := b.SubFocus(); got != want {
@@ -91,7 +92,7 @@ func TestSubFocusWrap(t *testing.T) {
 		}
 	}
 
-	wantBackward := []SubFocusPos{SubToggleBar, SubExclude, SubInclude, SubReplace, SubQuery}
+	wantBackward := []SubFocusPos{SubFolderScope, SubToggleBar, SubExclude, SubInclude, SubReplace, SubQuery}
 	for i, want := range wantBackward {
 		b.PrevSubFocus()
 		if got := b.SubFocus(); got != want {
