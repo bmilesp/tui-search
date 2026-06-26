@@ -155,7 +155,7 @@ Plans:
   4. Replacements are written atomically and preserve file encoding, line endings, and permissions; a file changed on disk since preview is detected and skipped with a warning (TOCTOU guard).
   5. User can undo the last applied replace batch and the original file contents (exact bytes) are restored.
 
-**Plans**: 7 plans
+**Plans**: 11 plans
 **UI hint**: yes
 
 Plans:
@@ -186,6 +186,22 @@ Plans:
 **Wave 7** *(folded-in verification feedback, blocked on 05-03, 05-05)*
 
 - [ ] 05-07-PLAN.md — replace diff persists across a search re-run via auto re-derive (D-22), Ctrl+R opens the Confirm Replace modal regardless of focus with an empty-replacement guard (D-23)
+
+**Wave 8** *(folded-in verification feedback, blocked on 05-03, 05-04)*
+
+- [ ] 05-08-PLAN.md — apply/undo view loop: clear the inline diff on a successful apply while keeping the undo batch armed (D-24), undo re-runs the search so the diff reappears (D-25)
+
+**Wave 9** *(folded-in verification feedback, blocked on 05-07, 05-08)*
+
+- [ ] 05-09-PLAN.md — Ctrl+R/Ctrl+Z matched before the focused textinput so the chord is never eaten as an edit (D-23 defect fix), live debounced search on query/glob/toggle change (D-27)
+
+**Wave 10** *(folded-in verification feedback, blocked on 05-06, 05-08)*
+
+- [ ] 05-10-PLAN.md — scope selector always exactly one persisted folder (D-21 amended), Ctrl+R sole replace-all trigger + results-Enter opens preview, apply re-points the query at the replaced text (D-24 final)
+
+**Wave 11** *(folded-in verification feedback, blocked on 05-10)*
+
+- [ ] 05-11-PLAN.md — quit-safe persistence: flush-on-quit + persist/restore the replace text and auto-run the search on launch (D-28), Ctrl+F add-folders via isCtrlChord + refreshed help bar (D-29)
 
 ### Phase 6: Inline Editing + Mouse Polish
 
