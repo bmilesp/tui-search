@@ -601,8 +601,9 @@ func TestPostApplyShowsAffectedPathsFullProgram(t *testing.T) {
 			!bytes.Contains(b, []byte("foo bar baz"))
 	}, teatest.WithDuration(2*time.Second))
 
-	// Focus the results pane and select the affected path row → drives the preview load.
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab}) // searchbar → results
+	// A successful apply now moves focus to the results pane (FIX 3) so the affected-path
+	// list is immediately navigable — no Tab needed. Enter selects the affected path row →
+	// drives the preview load.
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	tm.Send(tea.Quit())

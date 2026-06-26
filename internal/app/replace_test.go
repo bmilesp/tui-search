@@ -477,6 +477,80 @@ func TestApplyCollapsesToPathsKeepsUndo(t *testing.T) {
 	}
 }
 
+// TestPostApplyFocusMovesToResults is the FIX-3 root-cause guard: a successful apply is
+// triggered by Ctrl+R, which is most often pressed while the SEARCH BAR is focused. After
+// the post-apply collapse to the affected-paths list, focus must move to the RESULTS pane
+// so the arrow keys navigate the visible path list — leaving focus on the search bar drove
+// the searchbar sub-focus cycle instead, which the user read as "arrows flipped" in the
+// post-apply state.
+func TestPostApplyFocusMovesToResults(t *testing.T) {
+	path := "/x/focus-move.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	// driveApply opens the confirm via Ctrl+R from FocusSearchBar and commits.
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+
+	if !d.m.results.PostApply() {
+		t.Fatalf("precondition: a successful apply must enter the post-apply summary state")
+	}
+	if d.m.focus != FocusResults {
+		t.Fatalf("a successful apply must move focus to the results pane so arrows navigate the applied paths (FIX 3); focus=%v", d.m.focus)
+	}
+}
+
+// TestAppliedArrowKeysNotInverted is the FIX-3 regression guard: in the post-apply
+// summary state (stateApplied, the file-paths-only view from D-24) the arrow keys must
+// move the cursor in the NATURAL direction — DOWN advances toward LATER path rows and UP
+// retreats toward EARLIER ones, consistent with the normal results state. A regression
+// made arrows behave wrong only in stateApplied (focus stayed on the search bar so ↑/↓
+// drove the sub-focus cycle). The test drives the FULL app key path (handleKey →
+// FocusResults → MoveDown/MoveUp) over a multi-row applied summary and asserts the
+// selected path advances/retreats correctly (not flipped).
+func TestAppliedArrowKeysNotInverted(t *testing.T) {
+	d := newReplaceDriver(t, nil)
+	paths := []string{"/x/a.go", "/x/b.go", "/x/c.go"}
+	d.m.results.SetAppliedFiles(paths)
+	if !d.m.results.PostApply() {
+		t.Fatalf("precondition: SetAppliedFiles must enter the post-apply summary state")
+	}
+	d.m.focus = FocusResults
+
+	sel := func() string {
+		p, ok := d.m.results.SelectedPath()
+		if !ok {
+			t.Fatalf("the cursor must sit on an applied path row in stateApplied")
+		}
+		return p
+	}
+
+	// Cursor starts on the first row.
+	if got := sel(); got != paths[0] {
+		t.Fatalf("post-apply cursor must start on the first path; got %q", got)
+	}
+
+	// DOWN advances toward LATER rows (a → b → c) — never inverted.
+	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := sel(); got != paths[1] {
+		t.Fatalf("DOWN must advance to the next (later) path; got %q want %q (arrows inverted?)", got, paths[1])
+	}
+	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := sel(); got != paths[2] {
+		t.Fatalf("a second DOWN must advance to the last path; got %q want %q (arrows inverted?)", got, paths[2])
+	}
+
+	// UP retreats toward EARLIER rows (c → b → a) — never inverted.
+	d.step(tea.KeyPressMsg{Code: tea.KeyUp})
+	if got := sel(); got != paths[1] {
+		t.Fatalf("UP must retreat to the previous (earlier) path; got %q want %q (arrows inverted?)", got, paths[1])
+	}
+	d.step(tea.KeyPressMsg{Code: tea.KeyUp})
+	if got := sel(); got != paths[0] {
+		t.Fatalf("a second UP must retreat to the first path; got %q want %q (arrows inverted?)", got, paths[0])
+	}
+}
+
 // TestApplyNoWriteKeepsDiff verifies the OK==0 path: an apply that wrote nothing (all
 // skipped/errored) must NOT clear the diff and must NOT arm a new undo — the prior view
 // is unchanged.
