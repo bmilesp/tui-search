@@ -266,6 +266,27 @@ preservation).
   cancels the in-flight one. With a non-empty replace field the diff re-derives over the
   new results via D-22 (`reDeriveAfterRun`). Empty query → clears results (no run).
 
+### Quit Persistence & Hotkey Cleanup (folded in via verification feedback 2026-06-26)
+> Planned as plan **05-11**.
+- **D-28:** **Quit-safe persistence + restore-and-auto-run.** On **quit (`Ctrl+C` OR
+  `q`)** the app **flushes a final synchronous save** of the persisted workspace state
+  so nothing is lost to the ~250ms autosave debounce. Persisted set: **folder scope
+  (D-21), query, and the replace-field text.** On **launch**, these are restored AND
+  the app **auto-runs the search** so results repopulate — and, when the restored
+  replace text is non-empty, the `[old][new]` diff re-derives (D-22). Results and the
+  undo store are NOT persisted (results regenerate via the auto-run; undo snapshots
+  stay in-memory/session per D-12/D-13). This extends the replace FIELD text to persist
+  (the earlier RESEARCH A4 "don't persist replacement" applied to the undo/history, not
+  this restore-context convenience).
+- **D-29:** **Add-folders opens via `Ctrl+F`** (focus-independent, matched via the
+  `isCtrlChord` helper so terminals that put the base letter in the event `Text` still
+  route it — same fix as D-23's Ctrl+R/Ctrl+Z) **instead of the bare `f`**. AND the
+  **bottom help bar is brought fully up to date** to reflect the final keymap:
+  `Ctrl+F` add folders, `Ctrl+R` replace all, `Ctrl+Z` undo, Enter = run search (query)
+  / open preview (results), `[`/`]` resize split, `space` cycle scope/toggles, Tab
+  focus, etc. Remove stale/ambiguous hints (e.g. the old `f`, the "enter search" hint
+  that no longer covers results-Enter=preview).
+
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
   accent, no raw hex — SC-5).
