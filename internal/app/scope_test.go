@@ -164,42 +164,36 @@ func TestModalTabAndDelete(t *testing.T) {
 	}
 }
 
-// TestScopeCycleReRuns (D-21): with a non-empty query and ≥2 folders, sub-focus the
-// scope selector and press the cycle key — the captured BuildArgs now contains ONLY
-// the selected folder path; cycling back to All restores all folder paths. With an
-// EMPTY query, cycling the scope launches NO search.
+// TestScopeCycleReRuns (D-21 amended): with a non-empty query and ≥2 folders, sub-focus
+// the scope selector and press the cycle key — the captured BuildArgs always contains
+// EXACTLY ONE folder path (never both, never empty — there is no "All folders"). Cycling
+// walks a → b → a. With an EMPTY query, cycling the scope launches NO search.
 func TestScopeCycleReRuns(t *testing.T) {
 	a, b := seedTwoFolders(t)
 	d := newScopeDriver(t, []string{a, b})
 
-	// A query is present and the scope selector is sub-focused.
+	// A query is present and the scope selector is sub-focused. The default scope is the
+	// FIRST folder (a) — there is no All-folders state (D-21 amended).
 	d.m.focus = FocusSearchBar
 	d.m.searchbar.SetQuery("foo")
 	d.m.searchbar.SetSubFocusForTest(panes.SubFolderScope)
-
-	// Cycle once → first folder (a). D-27: the scope change ARMS the debounced re-run —
-	// fire the tick, then the search re-runs scoped to ONLY a.
-	d.step(scopeCycleKey())
-	d.fireSearchDebounce()
-	if !argvHasPath(d.lastArgs, a) {
-		t.Fatalf("after scoping to folder a, argv should contain %q: %v (D-21)", a, d.lastArgs)
-	}
-	if argvHasPath(d.lastArgs, b) {
-		t.Fatalf("after scoping to folder a, argv must NOT contain folder b: %v (D-21)", d.lastArgs)
+	if got := d.m.searchbar.ScopePath(); got != a {
+		t.Fatalf("default scope must be the first folder %q: ScopePath=%q (D-21)", a, got)
 	}
 
-	// Cycle → second folder (b): argv contains only b.
+	// Cycle once → second folder (b). D-27: the scope change ARMS the debounced re-run —
+	// fire the tick, then the search re-runs scoped to ONLY b.
 	d.step(scopeCycleKey())
 	d.fireSearchDebounce()
 	if !argvHasPath(d.lastArgs, b) || argvHasPath(d.lastArgs, a) {
 		t.Fatalf("after scoping to folder b, argv should contain only %q: %v (D-21)", b, d.lastArgs)
 	}
 
-	// Cycle → All: argv contains both folder paths again.
+	// Cycle → wraps back to first folder (a): argv contains only a (never both, never empty).
 	d.step(scopeCycleKey())
 	d.fireSearchDebounce()
-	if !argvHasPath(d.lastArgs, a) || !argvHasPath(d.lastArgs, b) {
-		t.Fatalf("after scoping back to All, argv should contain both folders: %v (D-21)", d.lastArgs)
+	if !argvHasPath(d.lastArgs, a) || argvHasPath(d.lastArgs, b) {
+		t.Fatalf("after wrapping back to folder a, argv should contain only %q: %v (D-21)", a, d.lastArgs)
 	}
 
 	// With an EMPTY query, cycling the scope + firing the debounce launches NO search
@@ -223,17 +217,42 @@ func TestScopeRespectsInputFocus(t *testing.T) {
 	d.m.focus = FocusSearchBar
 	d.m.searchbar.SetSubFocusForTest(panes.SubQuery)
 
-	// Pressing the cycle key while the query is focused must leave scope on All.
+	// Pressing the cycle key while the query is focused must NOT change the scope: the
+	// scope stays on the first folder (the default, D-21 amended — there is no All state).
 	d.step(scopeCycleKey())
-	if got := d.m.searchbar.ScopePath(); got != "" {
-		t.Fatalf("scope-cycle key while the query is focused must NOT cycle scope: ScopePath=%q (D-15)", got)
+	if got := d.m.searchbar.ScopePath(); got != a {
+		t.Fatalf("scope-cycle key while the query is focused must NOT cycle scope: ScopePath=%q want %q (D-15)", got, a)
 	}
 
-	// Once the scope selector is sub-focused, the same key cycles scope.
+	// Once the scope selector is sub-focused, the same key cycles scope to the next folder.
 	d.m.searchbar.SetSubFocusForTest(panes.SubFolderScope)
 	d.step(scopeCycleKey())
-	if got := d.m.searchbar.ScopePath(); got == "" {
-		t.Fatalf("scope-cycle key while the selector is focused must cycle scope: ScopePath=%q (D-21)", got)
+	if got := d.m.searchbar.ScopePath(); got != b {
+		t.Fatalf("scope-cycle key while the selector is focused must cycle scope to %q: ScopePath=%q (D-21)", b, got)
+	}
+}
+
+// TestScopeRestoredAndPersisted (D-21): a Model built from a Workspace with
+// LastSearch.Scope=="<folder b>" restores the searchbar scope to that folder; cycling
+// to folder a then snapshotting persists Scope=="<folder a>" through snapshotWorkspace.
+func TestScopeRestoredAndPersisted(t *testing.T) {
+	a, b := seedTwoFolders(t)
+	m := New(theme.NewStyles(theme.Miami1984()),
+		workspace.Workspace{Folders: []string{a, b}, LastSearch: workspace.LastSearch{Scope: b}},
+		t.TempDir(), false)
+
+	// Restored: the searchbar scope re-selects the remembered folder b (NOT the default a).
+	if got := m.searchbar.ScopePath(); got != b {
+		t.Fatalf("New must restore the remembered scope %q: ScopePath=%q (D-21)", b, got)
+	}
+
+	// Cycle to folder a, then snapshot — the persisted scope reflects the new selection.
+	m.searchbar.CycleScope() // b → a (wraps among the two folders)
+	if got := m.searchbar.ScopePath(); got != a {
+		t.Fatalf("precondition: cycling from b must reach a: ScopePath=%q", got)
+	}
+	if got := m.snapshotWorkspace().LastSearch.Scope; got != a {
+		t.Fatalf("snapshotWorkspace must persist the selected scope %q: got %q (D-21 PERS-02)", a, got)
 	}
 }
 

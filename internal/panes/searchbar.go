@@ -102,11 +102,13 @@ type SearchBar struct {
 	wholeWord     bool // -w when true (SRCH-04)
 	regex         bool // regex when true, -F (fixed-strings) when false (SRCH-05)
 
-	// D-21 per-folder scope selector state. scopeIndex 0 is the "All folders"
-	// sentinel (no folder filter — the default, current multi-folder behavior);
-	// scopeIndex i>0 selects scopeFolders[i-1], scoping the search to ONLY that path.
+	// D-21 (amended) per-folder scope selector state. There is NO all-folders
+	// sentinel: scopeIndex is a 0-based index DIRECTLY into scopeFolders, so index i
+	// selects scopeFolders[i] and the scope is ALWAYS exactly one folder (the search
+	// is never run against "all folders"). The ONLY "" case is an empty workspace
+	// (no folder to scope). The selected folder is remembered and persisted by the app.
 	scopeFolders []string // the workspace folder paths (the selectable options)
-	scopeIndex   int      // 0 = All folders; i>0 = scopeFolders[i-1]
+	scopeIndex   int      // 0-based index INTO scopeFolders (no sentinel)
 }
 
 // NewSearchBar builds the search-bar from the injected Styles. Placeholders match
@@ -163,44 +165,81 @@ func (b SearchBar) Regex() bool { return b.regex }
 func (b SearchBar) Replacement() string { return b.replace.Value() }
 
 // SetScopeFolders replaces the per-folder scope options with the current workspace
-// folder paths (D-21). It re-clamps scopeIndex to [0, len(folders)] so a stale index
-// (e.g. after a folder is removed) never overruns the new list — an empty list forces
-// scopeIndex=0 (All-only). The app reseeds this on launch and on every folder add/remove.
+// folder paths (D-21 amended). It re-clamps scopeIndex into [0, len(paths)-1] so a
+// removed selected folder never leaves a dangling index — the selection re-points to a
+// valid in-range folder, never an empty/stale path (T-05-40). An empty list forces
+// scopeIndex=0 (ScopePath then returns "" — the ONLY no-folder case). The app reseeds
+// this on launch and on every folder add/remove.
 func (b *SearchBar) SetScopeFolders(paths []string) {
 	b.scopeFolders = paths
-	if b.scopeIndex > len(b.scopeFolders) {
+	if b.scopeIndex >= len(paths) {
+		b.scopeIndex = len(paths) - 1
+	}
+	if b.scopeIndex < 0 {
 		b.scopeIndex = 0
 	}
 }
 
-// CycleScope advances the scope selection one step, wrapping All → folder[0] → … →
-// folder[n-1] → All (D-21). The modulus is over len(folders)+1 to include the All
-// sentinel at index 0; an empty folder list keeps it pinned to All.
+// CycleScope advances the scope selection one folder, wrapping folder[n-1] → folder[0]
+// (D-21 amended). It walks ONLY among the real folders — there is no all-folders
+// entry. An empty folder list is a no-op (nothing to cycle).
 func (b *SearchBar) CycleScope() {
-	b.scopeIndex = (b.scopeIndex + 1) % (len(b.scopeFolders) + 1)
+	if len(b.scopeFolders) == 0 {
+		return
+	}
+	b.scopeIndex = (b.scopeIndex + 1) % len(b.scopeFolders)
 }
 
-// ScopePath returns the selected folder path, or "" when scope == All folders
-// (index 0) — the sentinel the app reads to decide whether to pass ONLY this folder
-// to search.BuildArgs or all workspace folder paths (D-21). It is defensive against
-// a stale index (returns "" if the index somehow overruns the current list).
+// ScopePath returns the selected folder path — the search root the app scopes rg to
+// (D-21 amended). It returns "" ONLY when the workspace has no folders (nothing to
+// scope); whenever at least one folder exists it is NEVER "". scopeIndex is clamped
+// defensively into range first so a stale index never panics.
 func (b SearchBar) ScopePath() string {
-	if b.scopeIndex <= 0 || b.scopeIndex > len(b.scopeFolders) {
+	if len(b.scopeFolders) == 0 {
 		return ""
 	}
-	return b.scopeFolders[b.scopeIndex-1]
+	i := b.scopeIndex
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(b.scopeFolders) {
+		i = len(b.scopeFolders) - 1
+	}
+	return b.scopeFolders[i]
 }
 
-// ScopeLabel returns the human-readable scope label: "All folders" at index 0, else
-// the selected folder's base name (the leaf directory) so the one-line selector stays
-// compact (D-21). The base name is chosen over the full path because workspace folders
-// are typically distinct project directories whose leaf name identifies them.
+// ScopeLabel returns the human-readable scope label: the selected folder's base name
+// (the leaf directory) so the one-line selector stays compact, or a neutral
+// "(no folders)" for an empty workspace (D-21 amended — there is NO all-folders
+// label). The base name identifies the folder since workspace folders are typically
+// distinct project directories.
 func (b SearchBar) ScopeLabel() string {
-	p := b.ScopePath()
-	if p == "" {
-		return "All folders"
+	if len(b.scopeFolders) == 0 {
+		return "(no folders)"
 	}
-	return filepath.Base(p)
+	return filepath.Base(b.ScopePath())
+}
+
+// RememberedScope returns the currently-selected folder path — the value the app
+// persists to the workspace TOML so the scope is restored on reopen (D-21). It is the
+// same as ScopePath(); the distinct name marks the persistence seam (mirrors SetQuery).
+func (b SearchBar) RememberedScope() string { return b.ScopePath() }
+
+// SetRememberedScope restores a previously-persisted scope selection (D-21): if path is
+// non-empty and present in the current scopeFolders, scopeIndex is set to that folder's
+// index. An empty or unknown path leaves the default (index 0 = first folder) standing,
+// so first use with no remembered value defaults to the first workspace folder. This is
+// the persistence restore seam, mirroring SetQuery — call it AFTER SetScopeFolders.
+func (b *SearchBar) SetRememberedScope(path string) {
+	if path == "" {
+		return
+	}
+	for i, p := range b.scopeFolders {
+		if p == path {
+			b.scopeIndex = i
+			return
+		}
+	}
 }
 
 // SetSubFocusForTest moves the sub-focus to f directly — a test seam used by the
@@ -407,8 +446,8 @@ func (b SearchBar) label(text string, owner subFocus) string {
 
 // scopeRowView renders the 1-row folder-scope selector directly under the toggle
 // bar (D-21): a "Scope" label (lavender via the existing label helper when the
-// selector is sub-focused) followed by the current ScopeLabel() ("All folders" or
-// the selected folder's base name). Color comes ONLY from the injected styles (SC-5).
+// selector is sub-focused) followed by the current ScopeLabel() — the selected
+// folder's base name. Color comes ONLY from the injected styles (SC-5).
 func (b SearchBar) scopeRowView() string {
 	return lipgloss.JoinHorizontal(
 		lipgloss.Top,

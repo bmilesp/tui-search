@@ -133,6 +133,56 @@ func TestSaveRoundTrip(t *testing.T) {
 	}
 }
 
+// TestScopePersistsRoundTrip (D-21): a Workspace whose LastSearch.Scope holds a
+// remembered folder path Save→Load round-trips that field byte-for-byte; an OLD
+// file with no `scope` key Loads with Scope=="" (forward-compat, strict decode does
+// not error).
+func TestScopePersistsRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "fresh", "config")
+
+	want := Workspace{
+		Version: 1,
+		Folders: []string{"/proj/x", "/proj/y"},
+		Theme:   "miami-1984",
+		LastSearch: LastSearch{
+			Query:    "needle",
+			Includes: []string{"*.go"},
+			Excludes: []string{"vendor/**"},
+			Scope:    "/proj/x", // the remembered per-folder scope (D-21)
+		},
+	}
+	if err := Save(dir, want); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, corrupt, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if corrupt {
+		t.Fatalf("a just-saved file must not be corrupt")
+	}
+	if got.LastSearch.Scope != "/proj/x" {
+		t.Fatalf("scope must round-trip: got %q, want %q", got.LastSearch.Scope, "/proj/x")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("scope round-trip mismatch:\n got %#v\nwant %#v", got, want)
+	}
+
+	// An OLD file (good.toml, no `scope` key) decodes cleanly with Scope=="".
+	old := t.TempDir()
+	copyFixture(t, old, "good.toml")
+	ws, corrupt, err := Load(old)
+	if err != nil {
+		t.Fatalf("Load old file: %v", err)
+	}
+	if corrupt {
+		t.Fatalf("an old file without a scope key must NOT be reported corrupt (forward-compat)")
+	}
+	if ws.LastSearch.Scope != "" {
+		t.Fatalf("an old file without a scope key must leave Scope==\"\": got %q", ws.LastSearch.Scope)
+	}
+}
+
 // TestLoadMissingIsFresh: Load on an empty temp dir (no file) returns
 // (Default(), false, nil) — fs.ErrNotExist is a fresh start, NOT corrupt.
 func TestLoadMissingIsFresh(t *testing.T) {

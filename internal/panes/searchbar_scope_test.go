@@ -4,83 +4,103 @@ import (
 	"testing"
 )
 
-// Wave 6 RED tests for the D-21 per-folder scope selector. They construct via
-// NewSearchBar and drive SetScopeFolders/CycleScope/NextSubFocus, asserting
-// ScopePath()/ScopeLabel()/SubFocus(). scope=All (the default) passes no folder
-// filter; scope=<folder> isolates the search to that one path.
+// Wave 10 RED tests for the D-21 AMENDED per-folder scope selector: there is NO
+// "All folders" entry — the scope is ALWAYS exactly one workspace folder. They
+// construct via NewSearchBar and drive SetScopeFolders/CycleScope/SetRememberedScope,
+// asserting ScopePath()/ScopeLabel()/RememberedScope(). ScopePath() is "" ONLY for an
+// empty workspace (no folder to scope); CycleScope walks only among the real folders.
 
-// TestScopeDefaultAll: a fresh SearchBar reports ScopePath()=="" (the "All folders"
-// sentinel) and ScopeLabel() renders "All folders".
-func TestScopeDefaultAll(t *testing.T) {
-	b := newTestSearchBar()
-	if got := b.ScopePath(); got != "" {
-		t.Fatalf("fresh ScopePath() = %q, want \"\" (All folders default, D-21)", got)
-	}
-	if got := b.ScopeLabel(); got != "All folders" {
-		t.Fatalf("fresh ScopeLabel() = %q, want %q", got, "All folders")
-	}
-}
-
-// TestScopeCycles: after SetScopeFolders, CycleScope() advances All → /a → /b → All
-// (wrapping); ScopePath() returns "" for All, then the folder paths.
-func TestScopeCycles(t *testing.T) {
+// TestScopeFirstFolderDefault: with two folders and no remembered value, the scope
+// defaults to the FIRST folder (NOT "All folders") — ScopePath()=="/a", label=="a".
+func TestScopeFirstFolderDefault(t *testing.T) {
 	b := newTestSearchBar()
 	b.SetScopeFolders([]string{"/a", "/b"})
 
-	if got := b.ScopePath(); got != "" {
-		t.Fatalf("after SetScopeFolders, default ScopePath() = %q, want \"\" (All)", got)
-	}
-
-	b.CycleScope()
 	if got := b.ScopePath(); got != "/a" {
-		t.Fatalf("CycleScope step 1: ScopePath() = %q, want /a", got)
+		t.Fatalf("default ScopePath() = %q, want /a (first folder, D-21 amended — no All)", got)
 	}
-	b.CycleScope()
-	if got := b.ScopePath(); got != "/b" {
-		t.Fatalf("CycleScope step 2: ScopePath() = %q, want /b", got)
-	}
-	b.CycleScope()
-	if got := b.ScopePath(); got != "" {
-		t.Fatalf("CycleScope step 3 should wrap to All: ScopePath() = %q, want \"\"", got)
+	if got := b.ScopeLabel(); got != "a" {
+		t.Fatalf("default ScopeLabel() = %q, want %q (base name, no \"All folders\")", got, "a")
 	}
 }
 
-// TestScopeReseedClamps: SetScopeFolders with a shorter/empty list re-clamps the
-// selection so a stale index never points past the new list. An empty folder list
-// collapses the selector to All-only.
-func TestScopeReseedClamps(t *testing.T) {
+// TestScopeCyclesWithinFolders: with three folders, CycleScope walks /a → /b → /c → /a
+// (wraps over len(folders)); no cycle position ever yields ScopePath()=="".
+func TestScopeCyclesWithinFolders(t *testing.T) {
 	b := newTestSearchBar()
 	b.SetScopeFolders([]string{"/a", "/b", "/c"})
-	b.CycleScope() // /a
+
+	want := []string{"/b", "/c", "/a"} // starting at /a, three cycles wrap back
+	for i, w := range want {
+		b.CycleScope()
+		got := b.ScopePath()
+		if got == "" {
+			t.Fatalf("cycle %d: ScopePath() is \"\" — there must be NO All-folders state (D-21)", i+1)
+		}
+		if got != w {
+			t.Fatalf("cycle %d: ScopePath() = %q, want %q (wraps among real folders only)", i+1, got, w)
+		}
+	}
+}
+
+// TestScopeReclampsOnRemove: select /c (index 2), then reseed to a shorter list — the
+// stale index must re-point to a valid in-range folder, never "" and never a dangling
+// /c. An empty workspace leaves ScopePath()=="" (the ONLY "" case) without panicking.
+func TestScopeReclampsOnRemove(t *testing.T) {
+	b := newTestSearchBar()
+	b.SetScopeFolders([]string{"/a", "/b", "/c"})
 	b.CycleScope() // /b
 	b.CycleScope() // /c
 	if got := b.ScopePath(); got != "/c" {
 		t.Fatalf("precondition: ScopePath() = %q, want /c", got)
 	}
 
-	// Reseed to a shorter list — the stale index (3, pointing at /c) must clamp.
-	b.SetScopeFolders([]string{"/x"})
-	if got := b.ScopePath(); got != "" {
-		t.Fatalf("after shrinking the list, ScopePath() = %q, want \"\" (clamped to All)", got)
+	// Remove /c (the selected folder): the index must re-clamp into [0, len-1].
+	b.SetScopeFolders([]string{"/a", "/b"})
+	got := b.ScopePath()
+	if got == "" {
+		t.Fatalf("after removing the selected folder, ScopePath() must NOT be \"\" while folders remain")
 	}
-	// The selector still has exactly All + /x.
-	b.CycleScope()
-	if got := b.ScopePath(); got != "/x" {
-		t.Fatalf("after reseed, CycleScope should reach /x: ScopePath() = %q", got)
-	}
-	b.CycleScope()
-	if got := b.ScopePath(); got != "" {
-		t.Fatalf("after reseed, CycleScope should wrap to All: ScopePath() = %q", got)
+	if got != "/a" && got != "/b" {
+		t.Fatalf("after reclamp, ScopePath() = %q, want a valid in-range folder (/a or /b), never dangling /c", got)
 	}
 
-	// An empty list collapses the selector to All-only.
-	b.SetScopeFolders(nil)
+	// Empty workspace: the ONLY "" case — and it must not panic.
+	b.SetScopeFolders([]string{})
 	if got := b.ScopePath(); got != "" {
-		t.Fatalf("empty folder list must force ScopePath()==\"\": got %q", got)
+		t.Fatalf("empty workspace must yield ScopePath()==\"\" (no folder to scope): got %q", got)
 	}
-	b.CycleScope()
+	b.CycleScope() // must not panic on an empty list
 	if got := b.ScopePath(); got != "" {
-		t.Fatalf("empty folder list: CycleScope must stay on All: ScopePath() = %q", got)
+		t.Fatalf("empty workspace: CycleScope must keep ScopePath()==\"\": got %q", got)
+	}
+}
+
+// TestRememberedScopeRoundTrips: CycleScope to /b → RememberedScope()=="/b"; then
+// SetRememberedScope("/b") on a fresh bar holding those folders re-selects /b (the
+// persistence restore seam).
+func TestRememberedScopeRoundTrips(t *testing.T) {
+	b := newTestSearchBar()
+	b.SetScopeFolders([]string{"/a", "/b"})
+	b.CycleScope() // → /b
+	if got := b.RememberedScope(); got != "/b" {
+		t.Fatalf("RememberedScope() = %q, want /b (the currently-selected folder)", got)
+	}
+
+	// A fresh bar already holding the same folders restores /b from the remembered path.
+	fresh := newTestSearchBar()
+	fresh.SetScopeFolders([]string{"/a", "/b"})
+	fresh.SetRememberedScope("/b")
+	if got := fresh.ScopePath(); got != "/b" {
+		t.Fatalf("SetRememberedScope(\"/b\") must re-select /b: ScopePath() = %q", got)
+	}
+
+	// An unknown / empty remembered value leaves the default (first folder) standing.
+	def := newTestSearchBar()
+	def.SetScopeFolders([]string{"/a", "/b"})
+	def.SetRememberedScope("")
+	if got := def.ScopePath(); got != "/a" {
+		t.Fatalf("empty remembered value must leave the first-folder default: ScopePath() = %q, want /a", got)
 	}
 }
 

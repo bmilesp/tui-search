@@ -228,10 +228,13 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 	fm.SetFolders(workspace.ReValidate(ws.Folders))
 
 	// Seed the per-folder scope selector options from the SAME FolderPaths() origin
-	// the search scope reads (D-21). The selector defaults to All folders (index 0),
-	// so this changes nothing until the user cycles the scope; it just makes each
-	// workspace folder a selectable option from launch.
+	// the search scope reads (D-21 amended). The scope is ALWAYS exactly one folder;
+	// SetScopeFolders defaults the selection to the FIRST folder. SetRememberedScope
+	// then restores the persisted folder if one is remembered (and still present), so
+	// reopening the app re-selects the last-used folder; with no remembered value the
+	// first-folder default stands (D-21 first-use default).
 	sb.SetScopeFolders(fm.FolderPaths())
+	sb.SetRememberedScope(ws.LastSearch.Scope)
 
 	// The Confirm Replace dialog overlay (RPL-05/D-03) — the same render/centering
 	// discipline as the folders modal; the app populates its summary on replace-all.
@@ -1232,6 +1235,7 @@ func (m Model) snapshotWorkspace() workspace.Workspace {
 			Case:     m.searchbar.CaseSensitive(),
 			Word:     m.searchbar.WholeWord(),
 			Regex:    m.searchbar.Regex(),
+			Scope:    m.searchbar.RememberedScope(), // D-21: persist the selected per-folder scope (PERS-02)
 		},
 	}
 }
@@ -1293,10 +1297,12 @@ func (m *Model) rerunSearch() (tea.Model, tea.Cmd) {
 	return *m, launch
 }
 
-// scopedPaths returns the search roots for the current scope selection (D-21): the
-// single selected folder when ScopePath() is non-empty (scope = one folder), else
-// all workspace folder paths (scope = All folders, the default). It is the single
-// place the per-folder scope narrows the rg path operands.
+// scopedPaths returns the search roots for the current scope selection (D-21 amended):
+// the single selected folder when ScopePath() is non-empty (scope = exactly one folder
+// — the normal case whenever any folder exists), else m.paths. After D-21 amended,
+// ScopePath() is "" ONLY for an empty workspace, so the fallback only fires when there
+// are no folders (m.paths is then also empty, short-circuiting launchSearch). It is the
+// single place the per-folder scope narrows the rg path operands.
 func (m Model) scopedPaths() []string {
 	if p := m.searchbar.ScopePath(); p != "" {
 		return []string{p}
@@ -1309,8 +1315,8 @@ func (m Model) scopedPaths() []string {
 // Paths seam, and returns the rg stream (via the startSearchFn seam) + spinner
 // tick batch (P2-D16 re-run on change; SRCH-03/04/05/08/09 threaded here).
 func (m *Model) launchSearch() tea.Cmd {
-	// D-21: scope the search roots to the selected folder (or all workspace folders
-	// when scope == All). scopedPaths() returns the one selected path or m.paths.
+	// D-21 (amended): scope the search roots to the single selected folder. scopedPaths()
+	// returns the one selected path (or m.paths only when the workspace is empty).
 	paths := m.scopedPaths()
 
 	// D-04 / Pitfall 1: an empty workspace must NEVER spawn rg — rg with no path

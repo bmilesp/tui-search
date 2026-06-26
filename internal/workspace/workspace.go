@@ -38,6 +38,7 @@ type LastSearch struct {
 	Case     bool     `toml:"case_sensitive"` // case-sensitive toggle → SearchOpts.CaseSensitive (SRCH-03 / D-05)
 	Word     bool     `toml:"whole_word"`     // whole-word toggle → SearchOpts.WholeWord (SRCH-04 / D-05)
 	Regex    bool     `toml:"regex"`          // regex toggle → SearchOpts.Regex (SRCH-05 / D-05)
+	Scope    string   `toml:"scope"`          // D-21: remembered per-folder scope path ("" when no folder is/was selected); an old file without the key strict-decodes to "" (forward-compat)
 }
 
 // Default returns the fresh-start Workspace used on first launch and as the
