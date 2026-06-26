@@ -88,6 +88,33 @@ func ApplyFile(fe FileEdits) (applied bool, skipReason string, err error) {
 	return true, "", nil
 }
 
+// RestoreSnapshots is the undo half of the safety loop (RPL-06 / D-12): given the
+// in-memory snapshot map (path → the file's ORIGINAL bytes, captured before the
+// batch wrote), it rewrites each file back to those EXACT bytes through the SAME
+// atomic writeFn (renameio + WithExistingPermissions — RPL-07 carries to restore,
+// T-05-11) that ApplyFile uses. The snapshot IS the source of truth: restore writes
+// the captured bytes verbatim — it does NOT re-read, re-derive, or re-hash, because
+// the whole point of undo is to reproduce the pre-batch bytes regardless of what the
+// applied edits did (RPL-06 byte-for-byte). It is non-clobbering: ONLY the paths
+// present in the map are written, so an unrelated file on disk is never touched.
+//
+// The returned ReplaceDoneMsg.OK counts successfully restored files; a write failure
+// lands in Errors ("path: reason") without aborting the rest of the restore (one bad
+// file does not block the others — mirrors ApplyBatch's per-file independence).
+func RestoreSnapshots(undo map[string][]byte) ReplaceDoneMsg {
+	var done ReplaceDoneMsg
+	for path, orig := range undo {
+		// Same atomic seam as ApplyFile — the 0o644 is only the absent-target
+		// fallback; WithExistingPermissions copies the real mode (RPL-07).
+		if err := writeFn(path, orig, 0o644); err != nil {
+			done.Errors = append(done.Errors, path+": "+err.Error())
+			continue
+		}
+		done.OK++
+	}
+	return done
+}
+
 // ApplyBatch applies every file in files through ApplyFile, classifying each
 // outcome into the ReplaceDoneMsg the status surface reports (D-11/D-14, never
 // destroy data silently). OK counts successful writes; SkippedTOCTOU / SkippedBinary
