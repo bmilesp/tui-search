@@ -17,8 +17,9 @@ const (
 	zonePreview                     // the right preview column
 )
 
-// wheelStep is the number of results rows a single mouse-wheel notch scrolls
-// (D-16, Claude's discretion — 3 lines feels natural and matches common editors).
+// wheelStep is the number of results rows / preview lines a single mouse-wheel notch
+// scrolls (D-16, Claude's discretion — 3 lines feels natural and matches common
+// editors). Both the results pane and the preview pane (D-16 AMENDED) use the same step.
 const wheelStep = 3
 
 // replaceRowBand describes where the (always-present, D-01 amended) replace field
@@ -74,9 +75,10 @@ func paneAt(x, y, w, h, leftPct int) mouseZone {
 // focus to the clicked pane; clicking the (always-present, D-01 amended) replace
 // row focuses the replace field specifically — there is no reveal/open semantics
 // anymore. A mouse-wheel event over the results band scrolls the results cursor by
-// wheelStep rows. Mouse input NEVER opens a modal or fires apply — it only moves
-// focus or scrolls (T-05-11). Any event in zoneNone (help row / out of bounds) is a
-// no-op.
+// wheelStep rows; a wheel event over the PREVIEW band scrolls the preview viewport by
+// wheelStep lines (D-16 AMENDED). Mouse input NEVER opens a modal or fires apply — it
+// only moves focus or scrolls (T-05-11). Any event in zoneNone (help row / out of
+// bounds) is a no-op.
 func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch e := msg.(type) {
 	case tea.MouseClickMsg:
@@ -104,20 +106,33 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseWheelMsg:
 		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)
-		if zone != zoneResults {
-			return m, nil // wheel only scrolls over the results list
-		}
-		switch e.Button {
-		case tea.MouseWheelDown:
-			for i := 0; i < wheelStep; i++ {
-				m.results.MoveDown()
+		switch zone {
+		case zoneResults:
+			// Wheel over the results list scrolls the results cursor by wheelStep rows.
+			switch e.Button {
+			case tea.MouseWheelDown:
+				for i := 0; i < wheelStep; i++ {
+					m.results.MoveDown()
+				}
+			case tea.MouseWheelUp:
+				for i := 0; i < wheelStep; i++ {
+					m.results.MoveUp()
+				}
 			}
-		case tea.MouseWheelUp:
-			for i := 0; i < wheelStep; i++ {
-				m.results.MoveUp()
+			return m, nil
+		case zonePreview:
+			// D-16 AMENDED: wheel over the PREVIEW pane scrolls the preview viewport by
+			// wheelStep lines (down = later lines, up = earlier). The viewport self-clamps
+			// at the top/bottom, and ScrollBy repaints the newly-visible match blocks.
+			switch e.Button {
+			case tea.MouseWheelDown:
+				m.preview.ScrollBy(wheelStep)
+			case tea.MouseWheelUp:
+				m.preview.ScrollBy(-wheelStep)
 			}
+			return m, nil
 		}
-		return m, nil
+		return m, nil // wheel outside results/preview — no scroll
 	}
 	return m, nil
 }

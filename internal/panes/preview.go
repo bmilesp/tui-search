@@ -177,6 +177,26 @@ func (p *Preview) SetError(_ preview.PreviewErrMsg) {
 // math is assertable (used by the pane tests).
 func (p Preview) YOffset() int { return p.vp.YOffset() }
 
+// ScrollBy scrolls the preview viewport by n lines (positive = down/later lines,
+// negative = up/earlier lines) and repaints the now-visible window so the match-
+// highlight blocks (SC-4 viewport-only) follow the scroll (D-16 — mouse-wheel scroll
+// over the preview pane). It is a no-op when nothing is loaded. viewport.ScrollUp/Down
+// self-clamp at the top/bottom, so scrolling past either edge simply stops. The app's
+// mouse handler calls this when a wheel event lands over the preview region.
+func (p *Preview) ScrollBy(n int) {
+	if !p.loaded || n == 0 {
+		return
+	}
+	if n > 0 {
+		p.vp.ScrollDown(n)
+	} else {
+		p.vp.ScrollUp(-n)
+	}
+	// Repaint the newly-visible lines so their match blocks render (the painter only
+	// touches the viewport window, so a scroll must re-run it for the new top/bottom).
+	p.repaintVisible()
+}
+
 // installContent builds the base (tab-expanded, no-match-block) content lines
 // ONCE, caches them on p.baseLines for repaintVisible to reuse (IN-02), feeds them
 // into the viewport so the viewport knows the line count for center-on-match

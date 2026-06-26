@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"tui-search/internal/panes"
+	"tui-search/internal/preview"
 	"tui-search/internal/search"
 )
 
@@ -140,5 +142,61 @@ func TestWheelScroll(t *testing.T) {
 	m = mm.(Model)
 	if _, ok := m.results.SelectedMatch(); ok {
 		t.Fatalf("wheel over the preview column must NOT scroll the results pane")
+	}
+}
+
+// TestPreviewWheelScroll asserts the D-16-AMENDED preview-pane wheel scroll: a
+// wheel-down over the PREVIEW region advances the preview viewport offset, wheel-up
+// retreats it, and a wheel over the preview must NOT move the results cursor (it
+// scrolls only the preview). The preview is loaded with a tall file so the viewport
+// has room to scroll.
+func TestPreviewWheelScroll(t *testing.T) {
+	m := newRoutingModel(t)
+
+	// Load a tall file into the preview pane (current epoch) so the viewport can scroll.
+	lines := make([]string, 100)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line %d", i+1)
+	}
+	m.previewEpoch++
+	mm, _ := m.Update(preview.PreviewLoadedMsg{
+		Epoch:      m.previewEpoch,
+		Lines:      lines,
+		LineNumber: 1, // centered at the top so there is downward room to scroll
+		Lexed:      true,
+	})
+	m = mm.(Model)
+
+	// Seed several results match rows so a stray results scroll would be observable.
+	m.results.Reset()
+	m.results.AddBegin("/x/a.go")
+	rs := make([]search.Match, 0, 5)
+	for i := 0; i < 5; i++ {
+		rs = append(rs, search.Match{Path: "/x/a.go", LineNumber: i + 1, Line: "line", Submatches: []search.ByteRange{{Start: 0, End: 1}}})
+	}
+	m.results.AddMatches(rs)
+	m.results.Finish(5)
+	m.results.Home()
+
+	beforeOffset := m.preview.YOffset()
+
+	// Wheel-down over the preview column (x>=LeftWidth=36, y in the body band).
+	mm, _ = m.handleMouse(mouseWheel(80, 20, tea.MouseWheelDown))
+	m = mm.(Model)
+	afterDown := m.preview.YOffset()
+	if afterDown <= beforeOffset {
+		t.Fatalf("wheel-down over the preview must advance the preview viewport; offset before=%d after=%d", beforeOffset, afterDown)
+	}
+	// The results cursor must be untouched by a preview-region wheel.
+	if _, ok := m.results.SelectedMatch(); ok {
+		t.Fatalf("wheel over the preview must NOT move the results cursor")
+	}
+
+	// Wheel-up over the preview retreats the viewport.
+	mm, _ = m.handleMouse(mouseWheel(80, 20, tea.MouseWheelUp))
+	m = mm.(Model)
+	afterUp := m.preview.YOffset()
+	if afterUp >= afterDown {
+		t.Fatalf("wheel-up over the preview must retreat the preview viewport; offset down=%d up=%d", afterDown, afterUp)
 	}
 }
