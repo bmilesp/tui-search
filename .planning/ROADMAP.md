@@ -155,7 +155,7 @@ Plans:
   4. Replacements are written atomically and preserve file encoding, line endings, and permissions; a file changed on disk since preview is detected and skipped with a warning (TOCTOU guard).
   5. User can undo the last applied replace batch and the original file contents (exact bytes) are restored.
 
-**Plans**: 4 plans
+**Plans**: 7 plans
 **UI hint**: yes
 
 Plans:
@@ -182,6 +182,10 @@ Plans:
 **Wave 6** *(folded-in verification feedback, blocked on 05-05)*
 
 - [x] 05-06-PLAN.md — folders-modal list-vs-input delete focus (D-20), per-folder search-scope selector feeding BuildArgs (D-21)
+
+**Wave 7** *(folded-in verification feedback, blocked on 05-03, 05-05)*
+
+- [ ] 05-07-PLAN.md — replace diff persists across a search re-run via auto re-derive (D-22), Ctrl+R opens the Confirm Replace modal regardless of focus with an empty-replacement guard (D-23)
 
 ### Phase 6: Inline Editing + Mouse Polish
 
