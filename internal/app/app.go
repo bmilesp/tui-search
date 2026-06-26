@@ -455,6 +455,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.done.OK > 0 {
 			m.undoStore = msg.snapshot
 			m.setHasUndo(true)
+			// D-24: a successful write makes the replaced text no longer match the
+			// original query, so the inline [old][new] diff is stale — CLEAR it (and the
+			// derive result that backs it) so the results return to plain rows the user
+			// can step through and inspect in the preview pane. Placed AFTER the undo
+			// store is assigned + armed above so the regression guard is STRUCTURAL
+			// (T-05-30): undoStore/hasUndo are never touched here, so the just-applied
+			// batch stays reversible. The OK==0 path (all skipped/errored) wrote nothing
+			// and falls through untouched — its diff and any prior undo are unchanged.
+			m.results.SetDiff(nil)
+			m.latestEdits = nil
 		}
 		return m, nil
 
