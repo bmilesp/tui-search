@@ -94,6 +94,11 @@ func (m *FoldersModal) ToggleFocus() {
 	m.addInput.Focus()
 }
 
+// SetAddInputForTest sets the add-folder input value directly — a test seam used by
+// the app layer to stage a path before driving Enter (AddCurrent) without simulating
+// each keystroke. Mirrors the AddInputValue read seam.
+func (m *FoldersModal) SetAddInputForTest(v string) { m.addInput.SetValue(v) }
+
 // SelectedIndexForTest exposes the current cursor index for tests asserting list
 // navigation while the list is focused (D-20). It is a read-only test seam — the
 // app never depends on the raw index.

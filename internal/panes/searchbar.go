@@ -106,7 +106,7 @@ type SearchBar struct {
 	// sentinel (no folder filter — the default, current multi-folder behavior);
 	// scopeIndex i>0 selects scopeFolders[i-1], scoping the search to ONLY that path.
 	scopeFolders []string // the workspace folder paths (the selectable options)
-	scopeIndex   int       // 0 = All folders; i>0 = scopeFolders[i-1]
+	scopeIndex   int      // 0 = All folders; i>0 = scopeFolders[i-1]
 }
 
 // NewSearchBar builds the search-bar from the injected Styles. Placeholders match
@@ -202,6 +202,11 @@ func (b SearchBar) ScopeLabel() string {
 	}
 	return filepath.Base(p)
 }
+
+// SetSubFocusForTest moves the sub-focus to f directly — a test seam used by the
+// app layer to position the FSM (e.g. on SubFolderScope) without simulating the
+// full Tab/arrow walk. Mirrors the existing SetQuery/SetInclude value seams.
+func (b *SearchBar) SetSubFocusForTest(f SubFocusPos) { b.setSubFocus(f) }
 
 // AnyTextInputFocusedForTest reports whether any of the search-bar textinputs is
 // currently focused — a read-only test seam used to assert that a non-textinput

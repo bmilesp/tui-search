@@ -201,6 +201,12 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 	fm := panes.NewFoldersModal(s)
 	fm.SetFolders(workspace.ReValidate(ws.Folders))
 
+	// Seed the per-folder scope selector options from the SAME FolderPaths() origin
+	// the search scope reads (D-21). The selector defaults to All folders (index 0),
+	// so this changes nothing until the user cycles the scope; it just makes each
+	// workspace folder a selectable option from launch.
+	sb.SetScopeFolders(fm.FolderPaths())
+
 	// The Confirm Replace dialog overlay (RPL-05/D-03) — the same render/centering
 	// discipline as the folders modal; the app populates its summary on replace-all.
 	cm := panes.NewConfirmModal(s)
@@ -615,6 +621,22 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// Folder-scope sub-focus (D-21): the scope-cycle key (space) and ←/→ cycle the
+	// selected scope and re-run the search on change when a query exists (via
+	// afterControlChange). This fires ONLY when SubFolderScope is the sub-focus —
+	// mirroring the toggle-bar gate — so the same key stays literal text in every
+	// search field (D-15). Scope is NOT part of LastSearch, so nothing extra is
+	// persisted; afterControlChange's immediate save is harmless (the query/globs it
+	// snapshots are unchanged).
+	if m.searchbar.SubFocus() == panes.SubFolderScope {
+		switch {
+		case key.Matches(msg, m.keys.CycleScope),
+			key.Matches(msg, m.keys.ExpandCollapse) && (msg.String() == "left" || msg.String() == "right"):
+			m.searchbar.CycleScope()
+			return m.afterControlChange()
+		}
+	}
+
 	// Forward every other key to the sub-focused field so `q` is literal (P2-D19).
 	// A glob edit re-runs the search when a query exists (UI-SPEC re-run on change).
 	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete
@@ -685,35 +707,59 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		return m, nil
 
-	// delete is not a literal path character, so it is safe to consume as the
-	// remove command while the add input owns text (CR-01).
-	case msg.String() == "delete":
-		if m.foldersModal.RemoveSelected() {
-			m.paths = m.foldersModal.FolderPaths()
-			return m, m.saveNow() // immediate, never debounced (D-11)
-		}
+	// Tab toggles input↔list focus (D-20). Tab is non-printable, so consuming it is
+	// safe even while the add input owns text. This is the seam that makes the
+	// accidental-delete bug structurally impossible: the delete command below is
+	// reachable ONLY after the user has explicitly moved focus to the list.
+	case msg.String() == "tab":
+		m.foldersModal.ToggleFocus()
 		return m, nil
 
-	// Match the bare arrow keys explicitly rather than reusing MoveUp/MoveDown
-	// (which alias j/k); j and k must fall through to the add input as text (CR-01).
-	case msg.String() == "up":
+	// delete is not a literal path character, so it is safe to consume as the remove
+	// command regardless of focus (D-11). When the LIST is focused, `d` and `x` are
+	// ALSO remove commands (D-20); while the INPUT is focused they fall through to the
+	// add input as literal path text. This is the D-15 focus rule applied inside the
+	// modal: a destructive command can only fire on a non-text surface.
+	case msg.String() == "delete":
+		return m.removeFolder()
+	case m.foldersModal.FocusedList() && (msg.String() == "d" || msg.String() == "x"):
+		return m.removeFolder()
+
+	// Bare arrow keys navigate the list ONLY when the list is focused (D-20); while
+	// the input is focused they forward to the add input (textinput history/cursor).
+	case m.foldersModal.FocusedList() && msg.String() == "up":
 		m.foldersModal.MoveUp()
 		return m, nil
-	case msg.String() == "down":
+	case m.foldersModal.FocusedList() && msg.String() == "down":
 		m.foldersModal.MoveDown()
 		return m, nil
 
 	case key.Matches(msg, m.keys.Submit):
 		if m.foldersModal.AddCurrent() {
 			m.paths = m.foldersModal.FolderPaths()
-			return m, m.saveNow() // immediate (D-11)
+			m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed scope (D-21)
+			return m, m.saveNow()                                     // immediate (D-11)
 		}
 		return m, nil // invalid path → inline error already set, no save
 	}
 
-	// Every other key (incl. Tab for suggestion-accept) goes to the add input.
+	// Every other key (incl. Tab-suggestion-accept while the input is focused, and
+	// d/x as literal path text) goes to the add input.
 	cmd := m.foldersModal.Update(msg)
 	return m, cmd
+}
+
+// removeFolder removes the selected folder (D-20/D-11): it drops the cursored folder,
+// reseeds m.paths AND the searchbar scope options from the new FolderPaths() (D-21),
+// and fires an immediate (never debounced) save. It is the shared tail for the
+// delete key and the list-focused d/x remove commands.
+func (m Model) removeFolder() (tea.Model, tea.Cmd) {
+	if m.foldersModal.RemoveSelected() {
+		m.paths = m.foldersModal.FolderPaths()
+		m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed scope (D-21)
+		return m, m.saveNow()                                     // immediate, never debounced (D-11)
+	}
+	return m, nil
 }
 
 // focusReplace lands focus on the always-present replace field (D-01 amended — the
@@ -947,16 +993,34 @@ func (m *Model) rerunSearch() (tea.Model, tea.Cmd) {
 	return *m, launch
 }
 
+// scopedPaths returns the search roots for the current scope selection (D-21): the
+// single selected folder when ScopePath() is non-empty (scope = one folder), else
+// all workspace folder paths (scope = All folders, the default). It is the single
+// place the per-folder scope narrows the rg path operands.
+func (m Model) scopedPaths() []string {
+	if p := m.searchbar.ScopePath(); p != "" {
+		return []string{p}
+	}
+	return m.paths
+}
+
 // launchSearch bumps the epoch, cancels any prior context, resets the results to
 // in-flight, builds the argv from the search bar's full toggle/glob state plus the
 // Paths seam, and returns the rg stream (via the startSearchFn seam) + spinner
 // tick batch (P2-D16 re-run on change; SRCH-03/04/05/08/09 threaded here).
 func (m *Model) launchSearch() tea.Cmd {
+	// D-21: scope the search roots to the selected folder (or all workspace folders
+	// when scope == All). scopedPaths() returns the one selected path or m.paths.
+	paths := m.scopedPaths()
+
 	// D-04 / Pitfall 1: an empty workspace must NEVER spawn rg — rg with no path
 	// operand searches the CWD recursively, silently reintroducing the implicit-
 	// CWD root D-04 removes. Short-circuit before building argv and show the
-	// add-a-folder prompt instead (T-04-09).
-	if len(m.paths) == 0 {
+	// add-a-folder prompt instead (T-04-09). The check is on the SCOPED paths so an
+	// empty workspace still short-circuits (a stale scope can never reach here: an
+	// empty folder list forces ScopePath()=="" → scopedPaths() returns the empty
+	// m.paths, D-21 T-05-21).
+	if len(paths) == 0 {
 		m.results.ShowEmptyPrompt()
 		return nil
 	}
@@ -978,7 +1042,7 @@ func (m *Model) launchSearch() tea.Cmd {
 		Regex:         m.searchbar.Regex(),
 		Includes:      m.searchbar.Includes(),
 		Excludes:      m.searchbar.Excludes(),
-		Paths:         m.paths,
+		Paths:         paths, // scoped to the selected folder or all (D-21)
 	}
 	args := search.BuildArgs(opts)
 	return tea.Batch(

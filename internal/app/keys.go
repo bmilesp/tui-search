@@ -55,8 +55,9 @@ type keyMap struct {
 
 	// Phase 5 (replace-engine) bindings.
 	ReplaceAll   key.Binding // enter — the replace-all CTA (RPL-05, D-03). The replace field is always present (D-01 amended); shares "enter" with Submit, disambiguated by a non-empty replacement + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
-	ExcludeMatch  key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
-	ExcludeFile   key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
+	ExcludeMatch key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
+	ExcludeFile  key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
+	CycleScope   key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -165,6 +166,10 @@ func newKeyMap() keyMap {
 			key.WithKeys("X"),
 			key.WithHelp("X", "exclude file"),
 		),
+		CycleScope: key.NewBinding(
+			key.WithKeys("space"),
+			key.WithHelp("space", "scope"),
+		),
 	}
 }
 
@@ -187,7 +192,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders},
+		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }
