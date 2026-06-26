@@ -101,7 +101,7 @@ func applyMsg(m tea.Model, msg tea.Msg) tea.Model {
 	}
 }
 
-// keyF is the 'f' open-folders key; keyEsc closes the modal.
+// keyRune builds a printable single-rune key press (literal text).
 func keyRune(r rune) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: r, Text: string(r)}
 }
@@ -576,17 +576,16 @@ func TestEmptyFoldersNoSearch(t *testing.T) {
 	}
 }
 
-// TestFoldersModal (teatest): pressing `f` opens the modal (output contains
-// "Workspace Folders"); while open Esc closes it. Tab must not change pane
-// focus behind it (capture) — asserted by the modal staying open after Tab.
+// TestFoldersModal (teatest): pressing Ctrl+F opens the modal (output contains
+// "Workspace Folders") regardless of focus — focus-independent per D-29 — while open
+// Esc closes it.
 func TestFoldersModal(t *testing.T) {
 	tm := newTestModel(t)
 	tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
 
-	// Focus the results pane (Tab once) so `f` is a command, not literal text.
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
-	// Open the modal.
-	tm.Send(keyRune('f'))
+	// D-29: Ctrl+F opens the folders modal from the default search-bar focus (focus-
+	// independent — no Tab-to-results needed). Bare `f` no longer opens it.
+	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
 		return bytes.Contains(b, []byte("Workspace Folders"))

@@ -101,11 +101,11 @@ func TestModalTabAndDelete(t *testing.T) {
 	a, b := seedTwoFolders(t)
 	d := newScopeDriver(t, []string{a, b})
 
-	// Open the folders modal (f from a non-input pane).
+	// Open the folders modal (Ctrl+F, focus-independent per D-29).
 	d.m.focus = FocusResults
-	d.step(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	d.step(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	if d.m.modal != modalFolders {
-		t.Fatalf("pressing f should open the folders modal; got modal=%v", d.m.modal)
+		t.Fatalf("Ctrl+F should open the folders modal; got modal=%v", d.m.modal)
 	}
 	if d.m.foldersModal.FocusedList() {
 		t.Fatalf("the modal must open with the INPUT focused, not the list (D-20)")
@@ -269,9 +269,9 @@ func TestScopeSeededOnFolderChange(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	// Open the modal and add newDir (type the path, then Enter).
+	// Open the modal and add newDir (type the path, then Enter). Ctrl+F per D-29.
 	d.m.focus = FocusResults
-	d.step(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	d.step(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	d.m.foldersModal.SetAddInputForTest(newDir)
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
 

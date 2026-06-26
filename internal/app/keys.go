@@ -50,7 +50,7 @@ type keyMap struct {
 	SubFocusUp   key.Binding // up   — move sub-focus up within the search bar (P2-D15)
 
 	// Phase 4 (workspace-persistence) bindings.
-	OpenFolders  key.Binding // f — open the folders modal overlay (WS-01/02/03, D-01)
+	OpenFolders  key.Binding // ctrl+f — open the folders modal overlay (WS-01/02/03, D-01/D-29). Routed via isCtrlChord(msg,'f') (Text-resilient, focus-independent — same class as Ctrl+R/Ctrl+Z, D-23); the old bare `f` is gone. This binding is the single source of truth for the chord identity + the help-bar copy.
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 
 	// Phase 5 (replace-engine) bindings.
@@ -90,7 +90,11 @@ func newKeyMap() keyMap {
 		),
 		Submit: key.NewBinding(
 			key.WithKeys("enter"),
-			key.WithHelp("enter", "search"),
+			// D-29: "run/open" covers BOTH Enter roles — run the search from the query
+			// field, open the selected file in the preview from a results row (D-23
+			// amended). The stale literal "search" (which no longer covers results-Enter
+			// = preview) is gone.
+			key.WithHelp("enter", "run/open"),
 		),
 		// INVARIANT (WR-05): MoveDown/MoveUp share `down`/`up` with SubFocusDown/
 		// SubFocusUp; they are disambiguated ONLY by focus context (results pane vs
@@ -149,8 +153,8 @@ func newKeyMap() keyMap {
 			key.WithHelp("↑", "prev field"),
 		),
 		OpenFolders: key.NewBinding(
-			key.WithKeys("f"),
-			key.WithHelp("f", "folders"),
+			key.WithKeys("ctrl+f"),
+			key.WithHelp("ctrl+f", "folders"),
 		),
 		RemoveFolder: key.NewBinding(
 			key.WithKeys("delete"),
@@ -195,11 +199,20 @@ func newKeyMap() keyMap {
 // detailed in FullHelp). It carries no keys so it never matches input.
 var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 
-// ShortHelp implements help.KeyMap — the one-line search-context hint set shown
-// in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
-// space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
+// resizeHint is a render-only binding that surfaces the split-resize pair `[`/`]`
+// (NarrowLeft/WidenLeft) as a single "[/] resize" hint on the one-line bar (the two
+// individual bindings stay detailed in FullHelp). Carries no keys so it never matches
+// input. Added for the D-29 help-bar refresh so the final keymap's resize affordance is
+// advertised without two separate entries crowding the line.
+var resizeHint = key.NewBinding(key.WithHelp("[/]", "resize"))
+
+// ShortHelp implements help.KeyMap — the one-line help set, refreshed to the FINAL
+// keymap (D-29): "enter run/open · ctrl+f folders · ctrl+r replace all · ctrl+z undo ·
+// tab fields · ↑↓ move · ⌥ toggles · space expand · [/] resize · q quit". The bare `u`
+// undo hint (k.Undo) surfaces only after an apply (it starts disabled, SetEnabled-driven
+// — D-13); ctrl+z is always shown. No stale bare-`f` or ambiguous "enter search" hint.
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.ReplaceTrigger, k.Undo, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.Undo, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.

@@ -612,9 +612,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleConfirmKey(msg)
 	}
 
-	// Open the folders modal from anywhere (focus-independent): re-validate the
-	// stored folders so missing ones are flagged on open (D-08), then capture.
-	if key.Matches(msg, m.keys.OpenFolders) && !inTextField(m.focus) {
+	// Ctrl+F — open the folders modal from ANYWHERE (focus-INDEPENDENT, D-29). Routed via
+	// isCtrlChord(msg, 'f') — the Text-resilient Code+ModCtrl matcher — so a terminal that
+	// puts the base letter in the event Text still routes it (the same robustness the D-23
+	// fix added for Ctrl+R/Ctrl+Z). A Ctrl-combo is unambiguous even while a text field is
+	// focused (D-15), so it drops the old `!inTextField` guard the bare `f` carried; placed
+	// alongside the other isCtrlChord branches (after the modal-capture switch so an open
+	// modal still owns input, before the pane-cycle switch). Re-validate the stored folders
+	// so missing ones are flagged on open (D-08), then capture. The old bare `f` no longer
+	// opens the modal — it falls through to the no-op pane switch in a non-input pane and
+	// stays literal text inside a focused field.
+	if isCtrlChord(msg, 'f') {
 		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
 		m.modal = modalFolders
 		return m, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
 	"tui-search/internal/panes"
@@ -145,6 +146,95 @@ func TestNoCtrlHReveal(t *testing.T) {
 	m = stepKey(m, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
 	if m.focus != startFocus {
 		t.Fatalf("Ctrl+H must not change focus now that the replace row is permanent; got %v", m.focus)
+	}
+}
+
+// TestCtrlFOpensFolders (D-29): ctrl+f opens the folders modal regardless of focus
+// and regardless of the terminal encoding — the clean chord, the Text-bearing chord
+// (the base letter in Text), and from a FOCUSED search bar (a text field) all open it
+// via the Text-resilient isCtrlChord matcher (same robustness as ctrl+r / ctrl+z).
+func TestCtrlFOpensFolders(t *testing.T) {
+	cases := []struct {
+		name  string
+		focus Focus
+		key   tea.KeyPressMsg
+	}{
+		{"clean from results", FocusResults, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}},
+		{"text-bearing from results", FocusResults, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl, Text: "f"}},
+		{"clean from preview", FocusPreview, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}},
+		{"from focused search bar (focus-independent)", FocusSearchBar, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl, Text: "f"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newRoutingModel(t)
+			m.focus = tc.focus
+			m = stepKey(m, tc.key)
+			if m.modal != modalFolders {
+				t.Fatalf("ctrl+f (%s) must open the folders modal, got modal=%v (D-29)", tc.name, m.modal)
+			}
+		})
+	}
+}
+
+// TestBareFNoLongerOpensFolders (D-29): a bare `f` in a non-input pane no longer opens
+// the folders modal (the binding moved to ctrl+f). From results/preview it falls
+// through to the no-op pane switch, leaving the modal closed.
+func TestBareFNoLongerOpensFolders(t *testing.T) {
+	for _, focus := range []Focus{FocusResults, FocusPreview} {
+		m := newRoutingModel(t)
+		m.focus = focus
+		m = stepKey(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
+		if m.modal != modalNone {
+			t.Fatalf("bare f from focus=%v must NOT open the folders modal, got modal=%v (D-29)", focus, m.modal)
+		}
+	}
+}
+
+// TestHelpBarFinalKeymap (D-29): the help-bar bindings (asserted via the keymap's
+// own Help() strings, decoupled from the gradient styling) reflect the FINAL keymap —
+// ctrl+f folders, ctrl+r replace all, ctrl+z undo are present — and the stale hints
+// are gone: OpenFolders no longer advertises a bare `f`, and Submit's help text is no
+// longer the ambiguous literal "search".
+func TestHelpBarFinalKeymap(t *testing.T) {
+	k := newKeyMap()
+
+	if got := k.OpenFolders.Help().Key; got != "ctrl+f" {
+		t.Fatalf("OpenFolders help key = %q, want %q (D-29: bare-f hint removed)", got, "ctrl+f")
+	}
+	if got := k.ReplaceTrigger.Help().Key; got != "ctrl+r" {
+		t.Fatalf("ReplaceTrigger help key = %q, want %q", got, "ctrl+r")
+	}
+	if got := k.UndoTrigger.Help().Key; got != "ctrl+z" {
+		t.Fatalf("UndoTrigger help key = %q, want %q", got, "ctrl+z")
+	}
+	if got := k.Submit.Help().Desc; got == "search" {
+		t.Fatalf("Submit help desc = %q, want the ambiguous literal \"search\" replaced (D-29)", got)
+	}
+
+	// Collect every binding key surfaced in ShortHelp + FullHelp and assert the final
+	// chords appear and no binding still advertises a bare `f` for folders.
+	keysIn := map[string]bool{}
+	descsFor := map[string]string{}
+	collect := func(bs []key.Binding) {
+		for _, b := range bs {
+			h := b.Help()
+			keysIn[h.Key] = true
+			descsFor[h.Key] = h.Desc
+		}
+	}
+	collect(k.ShortHelp())
+	for _, col := range k.FullHelp() {
+		collect(col)
+	}
+
+	for _, want := range []string{"ctrl+f", "ctrl+r", "ctrl+z"} {
+		if !keysIn[want] {
+			t.Fatalf("help bar missing the final chord %q (keys=%v)", want, keysIn)
+		}
+	}
+	// No binding may surface a bare-"f" folders hint anymore.
+	if descsFor["f"] == "folders" {
+		t.Fatalf("a binding still advertises a bare-`f` folders hint (D-29 — must be ctrl+f)")
 	}
 }
 
