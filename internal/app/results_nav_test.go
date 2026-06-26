@@ -48,7 +48,8 @@ func TestResultsNavSelectsMatch(t *testing.T) {
 	d.pump(ch)
 
 	// Move focus to the results pane (search bar → results).
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab})
+	// D-31: Shift+Tab cycles PANES (Tab now cycles the searchbar sub-focus inputs).
+	d.step(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 
 	// Cursor starts on the first file header; one MoveDown lands on the first
 	// match. Enter selects it.

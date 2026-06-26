@@ -99,23 +99,49 @@ func TestHotkeysOnlyOffInput(t *testing.T) {
 	}
 }
 
-// TestTabCyclesPanes asserts Tab cycles pane focus searchbar→results→preview→
-// searchbar.
-func TestTabCyclesPanes(t *testing.T) {
+// TestTabCyclesSubFocus asserts D-31: Tab cycles the searchbar SUB-FOCUS forward
+// (query→replace→include→exclude→toggles→scope→query) and does NOT change pane focus —
+// m.focus stays FocusSearchBar every step.
+func TestTabCyclesSubFocus(t *testing.T) {
+	m := newRoutingModel(t)
+	m.focus = FocusSearchBar
+	if m.searchbar.SubFocus() != panes.SubQuery {
+		t.Fatalf("default sub-focus should be the query; got %v", m.searchbar.SubFocus())
+	}
+
+	want := []panes.SubFocusPos{
+		panes.SubReplace, panes.SubInclude, panes.SubExclude,
+		panes.SubToggleBar, panes.SubFolderScope, panes.SubQuery,
+	}
+	for i, w := range want {
+		m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+		if m.focus != FocusSearchBar {
+			t.Fatalf("step %d: Tab must NOT change pane focus (D-31); got %v", i, m.focus)
+		}
+		if m.searchbar.SubFocus() != w {
+			t.Fatalf("step %d: Tab should advance sub-focus to %v; got %v", i, w, m.searchbar.SubFocus())
+		}
+	}
+}
+
+// TestShiftTabCyclesPanes asserts D-31: Shift+Tab cycles pane focus
+// searchbar→results→preview→searchbar (wraps).
+func TestShiftTabCyclesPanes(t *testing.T) {
 	m := newRoutingModel(t)
 	m.focus = FocusSearchBar
 
-	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	m = stepKey(m, shiftTab)
 	if m.focus != FocusResults {
-		t.Fatalf("Tab from searchbar should focus results; got %v", m.focus)
+		t.Fatalf("Shift+Tab from searchbar should focus results; got %v", m.focus)
 	}
-	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = stepKey(m, shiftTab)
 	if m.focus != FocusPreview {
-		t.Fatalf("Tab from results should focus preview; got %v", m.focus)
+		t.Fatalf("Shift+Tab from results should focus preview; got %v", m.focus)
 	}
-	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = stepKey(m, shiftTab)
 	if m.focus != FocusSearchBar {
-		t.Fatalf("Tab from preview should wrap to searchbar; got %v", m.focus)
+		t.Fatalf("Shift+Tab from preview should wrap to searchbar; got %v", m.focus)
 	}
 }
 
@@ -235,6 +261,31 @@ func TestHelpBarFinalKeymap(t *testing.T) {
 	// No binding may surface a bare-"f" folders hint anymore.
 	if descsFor["f"] == "folders" {
 		t.Fatalf("a binding still advertises a bare-`f` folders hint (D-29 — must be ctrl+f)")
+	}
+}
+
+// TestHelpBarTwoAxisFocus (D-31): the help-bar bindings (via the keymap's Help() strings)
+// surface BOTH a `tab` → `fields` hint and a `shift+tab` → `panes` hint.
+func TestHelpBarTwoAxisFocus(t *testing.T) {
+	k := newKeyMap()
+
+	descsFor := map[string]string{}
+	collect := func(bs []key.Binding) {
+		for _, b := range bs {
+			h := b.Help()
+			descsFor[h.Key] = h.Desc
+		}
+	}
+	collect(k.ShortHelp())
+	for _, col := range k.FullHelp() {
+		collect(col)
+	}
+
+	if descsFor["tab"] != "fields" {
+		t.Fatalf("help bar must show `tab fields` (D-31); tab desc=%q", descsFor["tab"])
+	}
+	if descsFor["shift+tab"] != "panes" {
+		t.Fatalf("help bar must show `shift+tab panes` (D-31); shift+tab desc=%q", descsFor["shift+tab"])
 	}
 }
 

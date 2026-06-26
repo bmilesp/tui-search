@@ -204,9 +204,10 @@ func TestSubFocusDownInsideSearchBar(t *testing.T) {
 		t.Fatalf("↓ should move sub-focus query→replace; got %v", d.m.searchbar.SubFocus())
 	}
 
-	// Tab leaves to the next pane.
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Shift+Tab leaves to the next pane (D-31: Tab cycles sub-focus inputs; Shift+Tab
+	// cycles panes).
+	d.step(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if d.m.focus != FocusResults {
-		t.Fatalf("Tab should leave to the results pane; got %v", d.m.focus)
+		t.Fatalf("Shift+Tab should leave to the results pane; got %v", d.m.focus)
 	}
 }

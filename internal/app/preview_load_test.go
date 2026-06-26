@@ -43,7 +43,8 @@ func seedOneResult(t *testing.T) *driver {
 	d.pump(ch)
 
 	// Focus the results pane (searchbar → results) and move onto the match row.
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab})
+	// D-31: Shift+Tab cycles PANES (Tab now cycles the searchbar sub-focus inputs).
+	d.step(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
 	return d
 }

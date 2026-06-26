@@ -754,8 +754,9 @@ func TestThreePaneRenders(t *testing.T) {
 	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 }
 
-// SC-2: Tab moves focus; the focused pane's border color changes. We assert the
-// rendered output differs after a Tab keypress (a no-op Update cannot change it).
+// SC-2 / D-31: Shift+Tab moves PANE focus; the focused pane's border color changes. We
+// assert the rendered output differs after a Shift+Tab keypress (a no-op Update cannot
+// change it).
 func TestFocusCycle(t *testing.T) {
 	tm := newTestModel(t)
 	tm.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -769,8 +770,9 @@ func TestFocusCycle(t *testing.T) {
 		return false
 	}, teatest.WithDuration(2*time.Second))
 
-	// Tab → focus should advance, changing the focused border color in the frame.
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Shift+Tab → pane focus should advance, changing the focused border color in the
+	// frame (D-31: Shift+Tab cycles panes; Tab now cycles the searchbar sub-focus).
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
 		return !bytes.Equal(b, before)
