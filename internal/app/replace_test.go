@@ -311,6 +311,90 @@ func TestSearchRerunEmptyReplacementStaysPlain(t *testing.T) {
 	}
 }
 
+// driveDerive runs the full debounce → off-loop derive → ReplaceBatchMsg chain so
+// latestEdits is populated and the inline diff is painted onto the seeded match row.
+func (d *replaceDriver) driveDerive(t *testing.T) {
+	t.Helper()
+	deriveCmd := d.m.scheduleDerive()
+	dbMsg := runCmd(deriveCmd)
+	offLoop := d.step(dbMsg)
+	batch := runCmd(offLoop)
+	if bm, ok := batch.(replace.ReplaceBatchMsg); ok {
+		d.step(bm)
+	}
+}
+
+// ctrlR is the focus-independent Ctrl+R keypress (D-23).
+var ctrlR = tea.KeyPressMsg{Code: 'r', Text: "r", Mod: tea.ModCtrl}
+
+// TestCtrlROpensConfirmFromSearchFocus verifies D-23: Ctrl+R opens the Confirm
+// Replace modal even while the SEARCH field is focused (a Ctrl-combo is safe per
+// D-15), provided a derived batch with a non-empty replacement exists.
+func TestCtrlROpensConfirmFromSearchFocus(t *testing.T) {
+	path := "/x/ctrlr.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+
+	d.m.focus = FocusSearchBar // a text field owns input
+	d.step(ctrlR)
+	if d.m.modal != modalConfirm {
+		t.Fatalf("Ctrl+R must open the confirm modal from search focus (D-23); modal=%v", d.m.modal)
+	}
+}
+
+// TestCtrlRNoOpOnEmptyReplacement verifies D-23 / T-05-22: Ctrl+R with an empty
+// replacement (no included edits) must NOT open an empty confirm — it surfaces the
+// type-a-replacement affordance instead.
+func TestCtrlRNoOpOnEmptyReplacement(t *testing.T) {
+	path := "/x/ctrlr-empty.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("") // empty — nothing to confirm
+
+	d.m.focus = FocusSearchBar
+	d.step(ctrlR)
+	if d.m.modal != modalNone {
+		t.Fatalf("Ctrl+R must NOT open an empty confirm on an empty replacement (T-05-22); modal=%v", d.m.modal)
+	}
+	if d.m.statusMsg == "" {
+		t.Fatalf("Ctrl+R on an empty replacement should surface a type-a-replacement affordance")
+	}
+}
+
+// TestCtrlRNoWriteBeforeEnter verifies T-05-23 / RPL-05: Ctrl+R only OPENS the
+// confirm modal — it never writes. applyFn fires ONLY on Enter inside the modal.
+func TestCtrlRNoWriteBeforeEnter(t *testing.T) {
+	path := "/x/ctrlr-gate.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+
+	var applyCalls int
+	d.m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg {
+		applyCalls++
+		return replace.ReplaceDoneMsg{OK: len(files)}
+	}
+
+	d.m.focus = FocusSearchBar
+	d.step(ctrlR)
+	if d.m.modal != modalConfirm {
+		t.Fatalf("Ctrl+R should open the confirm modal; modal=%v", d.m.modal)
+	}
+	if applyCalls != 0 {
+		t.Fatalf("Ctrl+R must NOT call applyFn before Enter (T-05-23); calls=%d", applyCalls)
+	}
+
+	// Enter inside the modal fires the single commit point (handleConfirmKey → applyNow).
+	applyCmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runCmd(applyCmd)
+	if applyCalls != 1 {
+		t.Fatalf("Enter inside the confirm modal must call applyFn exactly once; calls=%d", applyCalls)
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()
