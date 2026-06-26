@@ -8,8 +8,8 @@ import "charm.land/bubbles/v2/key"
 // behavior can never drift apart.
 //
 // Bindings (UI-SPEC §Interaction Contract):
-//   - NextPane       : Tab        — cycle focus searchbar → results → preview
-//   - PrevPane       : Shift+Tab  — cycle focus in reverse
+//   - NextField      : Tab        — advance the searchbar SUB-FOCUS (inputs) — D-31
+//   - PrevPane       : Shift+Tab  — cycle PANE focus searchbar → results → preview — D-31
 //   - WidenLeft      : ]          — grow the left column +5% (clamped 20–60%, D-02).
 //     D-17 AMENDED reverted the temporary shift-arrow
 //     rebind: `[`/`]` are the split-resize keys again (their
@@ -26,8 +26,8 @@ import "charm.land/bubbles/v2/key"
 //   - GoTop/GoBottom : home / end    — jump to the ends (P2-D17)
 //   - ExpandCollapse : space,left,right — collapse/expand a file group (P2-D18)
 type keyMap struct {
-	NextPane   key.Binding
-	PrevPane   key.Binding
+	NextField  key.Binding // tab — advance the searchbar sub-focus (inputs), D-31; never changes pane focus
+	PrevPane   key.Binding // shift+tab — cycle pane focus searchbar→results→preview→searchbar, D-31
 	WidenLeft  key.Binding
 	NarrowLeft key.Binding
 	Quit       key.Binding
@@ -67,13 +67,13 @@ type keyMap struct {
 // key.Matches resolves them against tea.KeyPressMsg.
 func newKeyMap() keyMap {
 	return keyMap{
-		NextPane: key.NewBinding(
+		NextField: key.NewBinding(
 			key.WithKeys("tab"),
 			key.WithHelp("tab", "fields"),
 		),
 		PrevPane: key.NewBinding(
 			key.WithKeys("shift+tab"),
-			key.WithHelp("shift+tab", "focus prev"),
+			key.WithHelp("shift+tab", "panes"),
 		),
 		WidenLeft: key.NewBinding(
 			key.WithKeys("]"),
@@ -98,7 +98,7 @@ func newKeyMap() keyMap {
 		// INVARIANT (WR-05): MoveDown/MoveUp share `down`/`up` with SubFocusDown/
 		// SubFocusUp; they are disambiguated ONLY by focus context (results pane vs
 		// search bar, which are mutually exclusive arms in handleKey). They must
-		// NEVER be matched in the focus-independent pre-switch (the NextPane/resize
+		// NEVER be matched in the focus-independent pre-switch (the NextField/PrevPane/resize
 		// block in handleKey) or in any shared handler, or `down`/`up` would fire two
 		// semantic actions at once. The `j`/`k` aliases are results-only and must
 		// likewise never be matched while a text field owns input (they are literal
@@ -202,13 +202,13 @@ var resizeHint = key.NewBinding(key.WithHelp("[/]", "resize"))
 // bare `u` undo is REMOVED, so ctrl+z is the only undo hint. No stale bare-`f` or ambiguous
 // "enter search" hint.
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
+	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.NextField, k.PrevPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Submit, k.NextPane, k.PrevPane},
+		{k.Submit, k.NextField, k.PrevPane},
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},

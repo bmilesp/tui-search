@@ -701,11 +701,19 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// are gated here on !inTextField for defensiveness and to keep the routing rule
 	// explicit.
 	switch {
-	case key.Matches(msg, m.keys.NextPane):
-		m.focus = m.focus.Next()
+	case key.Matches(msg, m.keys.NextField):
+		// D-31: Tab cycles the SEARCH INPUTS (searchbar sub-focus), NOT pane focus. Focus
+		// the searchbar FIRST (cycling inputs implies the searchbar is the active pane —
+		// T-05-12-FD: never leave the model on a non-searchbar pane while editing inputs),
+		// then advance its sub-focus query→replace→include→exclude→toggles→scope (wraps via
+		// renderOrder). It MUST NOT set m.focus to results/preview.
+		m.focus = FocusSearchBar
+		m.searchbar.NextSubFocus()
 		return m, nil
 	case key.Matches(msg, m.keys.PrevPane):
-		m.focus = m.focus.Prev()
+		// D-31: Shift+Tab cycles PANE focus forward searchbar→results→preview→searchbar
+		// (wraps). Next() advances in the documented pane order; Prev() would reverse it.
+		m.focus = m.focus.Next()
 		return m, nil
 	case key.Matches(msg, m.keys.WidenLeft) && !inTextField(m.focus):
 		m.leftPct = clampLeftPct(m.leftPct + splitStep)
