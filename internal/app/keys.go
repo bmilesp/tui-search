@@ -58,6 +58,7 @@ type keyMap struct {
 	ExcludeMatch key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
 	ExcludeFile  key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 	CycleScope   key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
+	Undo         key.Binding // u — undo the last applied replace batch (RPL-06, D-12/D-13). Non-input pane only: a literal `u` typed in a focused field is text (D-15), never a command. Surfaced in the help bar only after an apply (hasUndo).
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -170,6 +171,15 @@ func newKeyMap() keyMap {
 			key.WithKeys("space"),
 			key.WithHelp("space", "scope"),
 		),
+		Undo: key.NewBinding(
+			key.WithKeys("u"),
+			key.WithHelp("u", "undo last replace"),
+			// Starts disabled: the undo hint surfaces in the help bar ONLY after an
+			// apply stores a batch (hasUndo). The model flips this via SetEnabled when
+			// undoStore is set/cleared, so the help bar and the live `u` routing can
+			// never drift (D-13).
+			key.WithDisabled(),
+		),
 	}
 }
 
@@ -182,7 +192,7 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 // in the bottom help bar: "enter search · tab fields · ↑↓ move · ⌥ toggles ·
 // space expand · q quit" (UI-SPEC §Copywriting P2-D14 + P2-D16).
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.ReplaceAll, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
+	return []key.Binding{k.Submit, k.ReplaceAll, k.Undo, k.OpenFolders, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -192,7 +202,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.OpenFolders, k.CycleScope},
+		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

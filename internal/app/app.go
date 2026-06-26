@@ -156,6 +156,22 @@ type Model struct {
 	// confirm-gate property (no write before Enter) is asserted with NO disk write,
 	// mirroring saveFn/startSearchFn/readFileFn.
 	applyFn func(files []replace.FileEdits) replace.ReplaceDoneMsg
+
+	// undoStore is the single-level in-memory undo batch (D-12/D-13): path → the
+	// file's ORIGINAL bytes captured INSIDE the apply Cmd immediately before the
+	// batch wrote. It is REPLACED wholesale by the next successful apply (single
+	// level — never a stack) and CLEARED on a successful undo. hasUndo gates the
+	// `u` command and the help-bar hint. Nothing here is persisted: the workspace
+	// TOML never sees it (RESEARCH A4 / T-05-12), so quit discards it automatically.
+	undoStore map[string][]byte
+	hasUndo   bool
+
+	// restoreFn is the undo seam (defaults to replace.RestoreSnapshots). It rewrites
+	// each snapshot path's original bytes through the SAME atomic writeFn ApplyFile
+	// uses (renameio + WithExistingPermissions — RPL-07 carries to restore). Tests
+	// inject a spy so the `u`-routing property (restore once on a non-input pane,
+	// literal `u` in a field) is asserted with NO disk write, mirroring applyFn.
+	restoreFn func(undo map[string][]byte) replace.ReplaceDoneMsg
 }
 
 // confirmOpen reports whether the Confirm Replace modal currently owns input.
@@ -257,6 +273,10 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		readFileFn:   os.ReadFile,
 		confirmModal: cm,
 		applyFn:      replace.ApplyBatch,
+		// Undo seam (D-12/D-13): default restore is replace.RestoreSnapshots, the
+		// atomic-write-through-writeFn restore proven byte-for-byte in Plan 04 Task 1.
+		// undoStore starts nil / hasUndo=false — nothing to undo before the first apply.
+		restoreFn: replace.RestoreSnapshots,
 	}
 }
 
@@ -412,12 +432,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case replace.ReplaceDoneMsg:
+	case applyResultMsg:
 		// Apply finished (RPL-07): surface the outcome on the status line with the
 		// UI-SPEC copy. The success notice names the undo key so the user always knows
 		// the batch is reversible (RPL-06); skip notices report TOCTOU/binary files so
-		// "skip-and-report" is never silent (D-11/D-14).
-		m.statusMsg = applyStatus(msg)
+		// "skip-and-report" is never silent (D-11/D-14). On any successful write store
+		// the captured snapshot as the SINGLE undo batch, REPLACING any prior one
+		// (D-13 single-level) and enabling the `u` command + help hint. A batch that
+		// wrote nothing (OK==0 — all skipped/errored) leaves any prior undo intact.
+		m.statusMsg = applyStatus(msg.done)
+		if msg.done.OK > 0 {
+			m.undoStore = msg.snapshot
+			m.setHasUndo(true)
+		}
+		return m, nil
+
+	case replace.ReplaceDoneMsg:
+		// Undo (restore) finished (RPL-06): the snapshot was rewritten through the
+		// atomic path. Report the restored-file count and CONSUME the batch — undo is
+		// single-use per apply (D-13), so it is cleared until the next apply re-arms it.
+		m.statusMsg = undoStatus(msg)
+		m.undoStore = nil
+		m.setHasUndo(false)
 		return m, nil
 
 	case spinner.TickMsg:
@@ -479,6 +515,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
 		m.modal = modalFolders
 		return m, nil
+	}
+
+	// Undo the last applied replace batch (RPL-06 / D-12/D-13). FOCUS-GATED per D-15:
+	// it fires ONLY when a non-input pane (results/preview) holds focus AND a batch is
+	// available (hasUndo). A literal `u` typed in a focused text field (query/replace/
+	// include/exclude) falls through to handleSearchBarKey and is inserted as text —
+	// never a command. With no undo available the key is inert here and (from a non-
+	// input pane) falls through to the no-op pane switch below. The restore runs OFF
+	// the Update loop; the batch is consumed when its ReplaceDoneMsg returns.
+	if key.Matches(msg, m.keys.Undo) && !inTextField(m.focus) && m.hasUndo {
+		return m, m.undoNow()
 	}
 
 	// D-01 AMENDED: the replace row is PERMANENT — there is no reveal/toggle key. The
@@ -684,6 +731,42 @@ func applyStatus(done replace.ReplaceDoneMsg) string {
 	return status
 }
 
+// undoStatus composes the post-undo status-line copy from the restore
+// ReplaceDoneMsg (UI-SPEC §Copywriting: `undone — restored {n} files`). It
+// singularizes the file word at 1, mirroring applyStatus.
+func undoStatus(done replace.ReplaceDoneMsg) string {
+	fileWord := "files"
+	if done.OK == 1 {
+		fileWord = "file"
+	}
+	return fmt.Sprintf("undone — restored %d %s", done.OK, fileWord)
+}
+
+// setHasUndo flips the hasUndo flag AND keeps the Undo key.Binding's enabled state
+// in lockstep so the help-bar hint (`u undo last replace`) appears exactly when undo
+// is available and disappears the moment a batch is consumed/cleared (D-13). Routing
+// the help visibility through the same setter as the routing guard makes the bar and
+// the live `u` behavior structurally impossible to drift.
+func (m *Model) setHasUndo(v bool) {
+	m.hasUndo = v
+	m.keys.Undo.SetEnabled(v)
+}
+
+// undoNow returns the restore Cmd (OFF the Update loop — D-12 never in Update). It
+// hands the current undo snapshot to the restoreFn seam (default
+// replace.RestoreSnapshots), which rewrites each path's ORIGINAL bytes through the
+// SAME atomic writeFn ApplyFile uses (renameio + WithExistingPermissions — RPL-07
+// carries to restore, T-05-11). The engine is non-clobbering and honors clobber
+// protection per file. The resulting ReplaceDoneMsg is surfaced + the batch consumed
+// in Update.
+func (m Model) undoNow() tea.Cmd {
+	undo := m.undoStore
+	fn := m.restoreFn
+	return func() tea.Msg {
+		return fn(undo)
+	}
+}
+
 // inTextField reports whether a typed letter (e.g. `f`) should be literal text
 // rather than an app command. The search bar hosts textinput fields, so `f`
 // there types a character; from the results/preview panes `f` opens the modal.
@@ -821,17 +904,48 @@ func (m Model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// applyResultMsg carries an apply outcome together with the in-memory snapshot of
+// each included file's ORIGINAL pre-write bytes (D-12). The snapshot is captured
+// INSIDE the apply Cmd — never in Update — immediately before the batch writes, so
+// it is the exact pre-batch byte image. Update stores it as the single undo batch on
+// success (D-13). It wraps replace.ReplaceDoneMsg rather than extending that engine
+// type so the engine contract stays I/O-agnostic and the raw ReplaceDoneMsg (still
+// emitted by the undo restore Cmd) keeps driving the status copy unchanged.
+type applyResultMsg struct {
+	done     replace.ReplaceDoneMsg
+	snapshot map[string][]byte // path → original bytes, captured pre-write (D-12)
+}
+
 // applyNow returns the destructive-write Cmd (OFF the Update loop). It projects the
-// latest derive down to the included edit set (RPL-04) and runs it through the
-// applyFn seam (default replace.ApplyBatch), which enforces the per-file binary
-// (D-14) / TOCTOU (D-11) gates and the atomic permission-preserving write (RPL-07)
-// on the SAME edits the preview rendered (RPL-03). The result ReplaceDoneMsg is
-// surfaced on the status line.
+// latest derive down to the included edit set (RPL-04), captures each included file's
+// ORIGINAL bytes into a fresh snapshot map INSIDE this Cmd immediately before writing
+// (D-12 — never in Update, never after a write; the read happens here so it reflects
+// the exact pre-batch bytes, T-05-10), then runs the batch through the applyFn seam
+// (default replace.ApplyBatch) which enforces the per-file binary (D-14) / TOCTOU
+// (D-11) gates and the atomic permission-preserving write (RPL-07) on the SAME edits
+// the preview rendered (RPL-03). It returns an applyResultMsg carrying both the
+// outcome (for the status line) and the snapshot (for the undo store).
 func (m Model) applyNow() tea.Cmd {
 	included := m.results.IncludedFileEdits(m.latestEdits)
 	fn := m.applyFn
+	read := m.readFileFn
 	return func() tea.Msg {
-		return fn(included)
+		// D-12: snapshot each included file's ORIGINAL bytes BEFORE applyFn writes.
+		// Reading here (inside the Cmd, before the write) guarantees the snapshot is
+		// the pre-batch image — an unreadable file is simply omitted from the undo
+		// set (it could not have been written either). A defensive copy detaches the
+		// snapshot from any slice the read seam may reuse.
+		snapshot := make(map[string][]byte, len(included))
+		for _, fe := range included {
+			b, rerr := read(fe.Path)
+			if rerr != nil {
+				continue
+			}
+			cp := make([]byte, len(b))
+			copy(cp, b)
+			snapshot[fe.Path] = cp
+		}
+		return applyResultMsg{done: fn(included), snapshot: snapshot}
 	}
 }
 

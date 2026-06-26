@@ -32,6 +32,9 @@ func newConfirmDriver(t *testing.T) *confirmDriver {
 	d := &confirmDriver{}
 	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{"."}}, t.TempDir(), false)
 	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd { return nil }
+	// In-memory read seam so the pre-write snapshot (D-12) captures fixture bytes
+	// rather than hitting disk for the synthetic /x/* paths.
+	m.readFileFn = func(path string) ([]byte, error) { return []byte("foo bar baz\n"), nil }
 	// Spy on apply: count calls + capture the batch; NEVER touch disk.
 	m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg {
 		d.applyCalls++
@@ -123,14 +126,20 @@ func TestEnterInConfirmAppliesOnce(t *testing.T) {
 	if len(d.applyArg) != 1 || d.applyArg[0].Path != path {
 		t.Fatalf("apply should receive the included edit set for %s; got %+v", path, d.applyArg)
 	}
-	done, ok := msg.(replace.ReplaceDoneMsg)
+	// The apply Cmd now emits an applyResultMsg wrapping the engine ReplaceDoneMsg
+	// plus the pre-write snapshot (D-12); the raw ReplaceDoneMsg is reserved for the
+	// undo-restore completion.
+	res, ok := msg.(applyResultMsg)
 	if !ok {
-		t.Fatalf("apply Cmd should emit a ReplaceDoneMsg; got %T", msg)
+		t.Fatalf("apply Cmd should emit an applyResultMsg; got %T", msg)
 	}
-	// Deliver the done msg → status line copy names undo.
-	d.step(done)
+	// Deliver the result msg → status line copy names undo, and the undo batch arms.
+	d.step(res)
 	if d.m.statusMsg == "" {
 		t.Fatalf("apply success should set a status notice")
+	}
+	if !d.m.hasUndo {
+		t.Fatalf("a successful apply should arm the undo batch (D-12/D-13)")
 	}
 }
 
