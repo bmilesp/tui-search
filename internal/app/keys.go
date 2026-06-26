@@ -60,6 +60,7 @@ type keyMap struct {
 	ExcludeFile    key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 	CycleScope     key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
 	Undo           key.Binding // u — undo the last applied replace batch (RPL-06, D-12/D-13). Non-input pane only: a literal `u` typed in a focused field is text (D-15), never a command. Surfaced in the help bar only after an apply (hasUndo).
+	UndoTrigger    key.Binding // ctrl+z — focus-INDEPENDENT undo of the last applied replace batch (D-26, revised from ctrl+u). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so unlike the bare `u` it carries NO !inTextField guard; the runtime hasUndo guard gates whether it acts. Added ALONGSIDE `u` (results-pane only), mirroring how ReplaceTrigger (ctrl+r) sits beside the results-pane Enter CTA. Bubble Tea runs the terminal in raw mode (ISIG off) so ctrl+z is a key event, NOT SIGTSTP — the handler returns the undo Cmd and NEVER tea.Suspend, so the app does not background.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -185,6 +186,12 @@ func newKeyMap() keyMap {
 			// never drift (D-13).
 			key.WithDisabled(),
 		),
+		UndoTrigger: key.NewBinding(
+			key.WithKeys("ctrl+z"),
+			key.WithHelp("ctrl+z", "undo"),
+			// No WithDisabled: unlike the bare `u` help hint, ctrl+z is a fixed chord;
+			// the runtime hasUndo guard in handleKey gates whether it acts (D-26).
+		),
 	}
 }
 
@@ -207,7 +214,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceAll, k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.OpenFolders, k.CycleScope},
+		{k.ReplaceAll, k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.UndoTrigger, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

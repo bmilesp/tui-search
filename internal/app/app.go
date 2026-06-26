@@ -559,6 +559,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.undoNow()
 	}
 
+	// Ctrl+Z — the focus-INDEPENDENT undo trigger (D-26, revised from Ctrl+U). It undoes
+	// the last applied replace batch regardless of focus (including while the search or
+	// replace field is focused): a Ctrl-combo is unambiguous even inside a text field
+	// (D-15), so unlike the bare `u` above it carries NO !inTextField guard. It is the
+	// SAME undoNow → restoreFn seam the bare `u` calls — a single shared restore path, no
+	// fork (T-05-33). GUARDED on m.hasUndo exactly like the bare `u`: folding hasUndo
+	// into the condition means that with no batch armed the branch is NOT entered, so it
+	// fires neither a restore nor a write (T-05-32) and falls through inert. Bubble Tea
+	// runs the terminal in raw mode (ISIG off), so ctrl+z arrives here as a key event,
+	// NOT SIGTSTP — returning the undo Cmd (never tea.Suspend) keeps the app foregrounded.
+	// Placed alongside Undo/ReplaceTrigger: AFTER the modal-capture switch (an open modal
+	// still owns input) and BEFORE the pane-cycle switch.
+	if key.Matches(msg, m.keys.UndoTrigger) && m.hasUndo {
+		return m, m.undoNow()
+	}
+
 	// Ctrl+R — the focus-INDEPENDENT find-&-replace trigger (D-23). It opens the
 	// Confirm Replace modal (RPL-05/D-03) regardless of focus: a Ctrl-combo is
 	// unambiguous even while a text field is focused (D-15), so unlike the bare-letter
