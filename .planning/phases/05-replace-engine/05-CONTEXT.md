@@ -219,10 +219,14 @@ preservation).
 
 ### Apply/Undo View Loop (folded in via verification feedback 2026-06-26)
 > Make the apply → inspect → undo loop intuitive. Planned as plan **05-08**.
-- **D-24:** **After a successful apply, the inline diff lines are hidden/cleared** so
-  the user can manually inspect each replaced file in the preview pane (the replaced
-  text no longer matches the original query anyway). The results return to a plain
-  (non-diff) state post-apply.
+- **D-24:** **After a successful apply, the results collapse to the affected FILE
+  PATHS ONLY** — the per-line context/diff lines are removed (they showed the now-stale
+  pre-replace lines, which no longer match the original query). Each affected file path
+  remains as a selectable row so the user can open it in the **preview pane** and
+  inspect the replaced (new) content. (REFINED 2026-06-26: originally "clear the diff →
+  plain rows," but plain rows still showed stale matched lines; post-apply now shows a
+  file-path-only summary of what was changed.) The undo batch stays armed (D-25/D-26);
+  undo re-runs the search and brings the diff back.
 - **D-25:** **Undo re-triggers the search** so the diff lines reappear. After undo
   restores the original bytes, re-running the search re-finds the matches, and
   because the replace field still holds text, the D-22 re-derive renders the
