@@ -1246,7 +1246,8 @@ func (m Model) snapshotWorkspace() workspace.Workspace {
 			Case:     m.searchbar.CaseSensitive(),
 			Word:     m.searchbar.WholeWord(),
 			Regex:    m.searchbar.Regex(),
-			Scope:    m.searchbar.RememberedScope(), // D-21: persist the selected per-folder scope (PERS-02)
+			Scope:    m.searchbar.RememberedScope(),  // D-21: persist the selected per-folder scope (PERS-02)
+			Replace:  m.searchbar.Replacement(),      // D-28: persist the replace-field text VERBATIM (PERS-02) so the quit flush + autosave carry it; restored on launch
 		},
 	}
 }

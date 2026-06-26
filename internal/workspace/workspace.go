@@ -39,6 +39,7 @@ type LastSearch struct {
 	Word     bool     `toml:"whole_word"`     // whole-word toggle → SearchOpts.WholeWord (SRCH-04 / D-05)
 	Regex    bool     `toml:"regex"`          // regex toggle → SearchOpts.Regex (SRCH-05 / D-05)
 	Scope    string   `toml:"scope"`          // D-21: remembered per-folder scope path ("" when no folder is/was selected); an old file without the key strict-decodes to "" (forward-compat)
+	Replace  string   `toml:"replace"`        // D-28: persisted replace-field text (PERS-02), stored VERBATIM (not trimmed, D-01); an old TOML written before this key existed strict-decodes the MISSING key to "" — DisallowUnknownFields rejects only UNKNOWN keys, never missing ones (forward-compat)
 }
 
 // Default returns the fresh-start Workspace used on first launch and as the

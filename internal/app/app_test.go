@@ -410,6 +410,33 @@ func TestQQuitLiteralWhileTyping(t *testing.T) {
 	}
 }
 
+// TestQuitFlushPersistsReplaceText (D-28): a replace-field change made within the
+// autosave debounce window must NOT be lost on quit — the synchronous flush
+// (quitFlush → snapshotWorkspace → saveFn) writes the current replace text even when
+// only a debounced (not-yet-fired) save was pending. Mirrors TestQuitFlushesPendingSave
+// but asserts the flushed snapshot's LastSearch.Replace.
+func TestQuitFlushPersistsReplaceText(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+
+	// Set the replace field (as a within-debounce edit would) without firing a save.
+	m.searchbar.SetReplacement("NEWTEXT")
+
+	// ctrl+c → must return a (non-nil) flush command.
+	_, cmd := m.handleKey(tea.KeyPressMsg{Code: 'c', Text: "c", Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("ctrl+c returned a nil cmd, want a flush command (D-28)")
+	}
+
+	// The flush writes the pending replace text exactly once — no debounce loss.
+	drainCmd(m, m.quitFlush())
+	if save.count() != 1 {
+		t.Fatalf("quit-flush: wrote %d times, want exactly 1 (D-28)", save.count())
+	}
+	if save.last.LastSearch.Replace != "NEWTEXT" {
+		t.Fatalf("quit-flush: flushed replace = %q, want the within-debounce %q (D-28)", save.last.LastSearch.Replace, "NEWTEXT")
+	}
+}
+
 // TestQuitFlushReportsErrorNotViaMessage (WR-02): on the quit path a failed
 // write must NOT be reported via a saveErrMsg (tea.Quit tears the program down
 // before any Update can render it). quitFlush returns a nil message regardless
