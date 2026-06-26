@@ -174,6 +174,28 @@ preservation).
   lighter themed background** to separate file groups from their per-line rows.
   Derived from the active theme (no raw hex, SC-5).
 
+### Folders Modal & Per-Folder Search (folded in via verification feedback 2026-06-26)
+> User decision (AskUserQuestion): "Fold both into Phase 5 now." Two items surfaced
+> while testing — a folders-modal focus bug and a new per-folder search-scope feature.
+- **D-20:** **Folders-modal focus model (delete-key collision fix).** The Phase 4
+  folders modal (`internal/panes/foldersmodal.go`) currently keeps the path text
+  input focused, so the **`d` delete hotkey types `d` into the input** instead of
+  deleting the selected folder — the same focus-routing bug class as the bare-`r`
+  issue (D-15). Fix: give the modal a **list-vs-input focus distinction**. While the
+  **folder LIST** holds focus, `d` (and/or `delete`/`x`) **removes the selected
+  folder**; while the **path input** holds focus, those keys type literally. **Tab**
+  (and arrows for list nav) move focus between the input and the list. Applies the
+  D-15 rule inside the modal.
+- **D-21:** **Per-project-folder search scope.** Add a **folder selector in the
+  search pane** so the user can **search one workspace folder at a time** (isolating
+  searches per project folder) — with an **"All folders"** option to keep the
+  current multi-folder behavior. The selection **scopes the ripgrep search path(s)**
+  (`search.BuildArgs`/the search invocation) to just the chosen folder. The selector
+  is a sub-focusable control in the searchbar pane and obeys the D-15 focus rule
+  (it only reacts to its selection keys when focused, never while a text field is
+  focused). Default scope is **All folders** (no behavior change until the user picks
+  one). Planned as plan **05-06**.
+
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
   accent, no raw hex — SC-5).
