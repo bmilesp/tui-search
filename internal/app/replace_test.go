@@ -556,6 +556,81 @@ func TestUndoEmptyReplacementStaysPlain(t *testing.T) {
 	}
 }
 
+// ctrlZ is the focus-independent Ctrl+Z keypress (D-26, revised from Ctrl+U). A real
+// terminal Ctrl+Z in Bubble Tea's raw mode (ISIG off) arrives as a key event carrying
+// NO Text, so omitting Text makes String() resolve to "ctrl+z" — the form key.Matches
+// expects. The app binds it to undo and must NEVER background/suspend on it.
+var ctrlZ = tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}
+
+// TestCtrlZUndoesFromSearchFocus verifies D-26 + T-05-33: Ctrl+Z undoes the last applied
+// replace batch even while the SEARCH field is focused (a Ctrl-combo is safe per D-15),
+// firing the SAME undoNow → restoreFn seam as the bare `u`, and NEVER returning
+// tea.Suspend (the app must not background on Ctrl+Z).
+func TestCtrlZUndoesFromSearchFocus(t *testing.T) {
+	path := "/x/ctrlz.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+	if !d.m.hasUndo {
+		t.Fatalf("precondition: a batch must be armed after apply")
+	}
+
+	var restoreCalls int
+	d.m.restoreFn = func(undo map[string][]byte) replace.ReplaceDoneMsg {
+		restoreCalls++
+		return replace.ReplaceDoneMsg{OK: 1}
+	}
+
+	d.m.focus = FocusSearchBar // a text field owns input
+	cmd := d.step(ctrlZ)
+	if cmd == nil {
+		t.Fatalf("Ctrl+Z from a focused field must fire the undo Cmd (D-26)")
+	}
+	msg := runCmd(cmd)
+	if _, isSuspend := msg.(tea.SuspendMsg); isSuspend {
+		t.Fatalf("Ctrl+Z must NEVER suspend/background the app; it must undo")
+	}
+	if restoreCalls != 1 {
+		t.Fatalf("Ctrl+Z must fire the restore exactly once via undoNow (T-05-33); calls=%d", restoreCalls)
+	}
+
+	// The bare `u` typed in the search field must NOT fire the undo — it is literal text.
+	// (Re-arm a batch to prove the bare-u path is focus-gated.)
+	d.m.undoStore = map[string][]byte{path: []byte("x")}
+	d.m.setHasUndo(true)
+	restoreCalls = 0
+	d.m.focus = FocusSearchBar
+	d.step(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	if restoreCalls != 0 {
+		t.Fatalf("bare u in a focused text field must be literal text, not undo (D-15)")
+	}
+}
+
+// TestCtrlZInertWithoutBatch verifies D-26 + T-05-32: Ctrl+Z with no batch armed
+// (!hasUndo) fires NO restore and NO write — it is inert.
+func TestCtrlZInertWithoutBatch(t *testing.T) {
+	path := "/x/ctrlz-inert.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	if d.m.hasUndo {
+		t.Fatalf("precondition: no batch should be armed on a fresh driver")
+	}
+
+	var restoreCalls int
+	d.m.restoreFn = func(undo map[string][]byte) replace.ReplaceDoneMsg {
+		restoreCalls++
+		return replace.ReplaceDoneMsg{OK: 1}
+	}
+
+	d.m.focus = FocusSearchBar
+	d.step(ctrlZ)
+	if restoreCalls != 0 {
+		t.Fatalf("Ctrl+Z with no batch armed must be inert (T-05-32); calls=%d", restoreCalls)
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()
