@@ -218,6 +218,12 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 	// corresponding toggle once. Includes/Excludes restore as a space-joined string.
 	sb := panes.NewSearchBar(s)
 	sb.SetQuery(ws.LastSearch.Query)
+	// D-28: restore the persisted replace-field text VERBATIM (D-01) alongside the
+	// query. Restoring it BEFORE Init runs is the only new wiring the diff re-render
+	// needs: Init's auto-run is driven by the restored query, and the established
+	// reDeriveAfterRun (D-22) on search-complete re-derives the [old][new] diff iff this
+	// restored replacement is non-empty — so the inline diff reappears with no retype.
+	sb.SetReplacement(ws.LastSearch.Replace)
 	sb.SetInclude(strings.Join(ws.LastSearch.Includes, " "))
 	sb.SetExclude(strings.Join(ws.LastSearch.Excludes, " "))
 	if ws.LastSearch.Case {
@@ -323,6 +329,14 @@ func (m Model) selectAndLoad(sel search.Match) (tea.Model, tea.Cmd) {
 // added those folders and ran that query in a prior session, so restoring their
 // own state is the intended behavior. With empty folders or an empty query it
 // returns nil — no implicit-CWD search, no stale query against unexpected roots.
+//
+// D-28: this SAME guard is the launch auto-run — the restored query (seeded in New)
+// drives launchSearch so results repopulate, and the restored replace text (also
+// seeded in New) drives the post-run diff re-derive via reDeriveAfterRun (D-22) on
+// search-complete. No parallel launch path and no direct reDeriveAfterRun call here:
+// the re-derive must continue to flow ONLY through the search-complete handler
+// (the one-engine discipline, see SummaryMsg in Update). An EMPTY restored query →
+// nil (no full-tree scan), regardless of whether a replace text was restored.
 func (m Model) Init() tea.Cmd {
 	if len(m.paths) > 0 && m.searchbar.Query() != "" {
 		return m.launchSearch()

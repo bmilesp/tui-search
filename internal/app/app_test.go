@@ -202,6 +202,100 @@ func TestRestoreAutoRun(t *testing.T) {
 	})
 }
 
+// TestRestoreReplaceText (D-28): New seeded with a populated LastSearch restores
+// BOTH the query and the replace-field text into the searchbar (the replace text is
+// stored verbatim, D-01). This is the new restore-context the D-28 launch flow seeds.
+func TestRestoreReplaceText(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace.Default()
+	ws.Folders = []string{dir}
+	ws.LastSearch.Query = "foo"
+	ws.LastSearch.Replace = "BAR"
+
+	m, _, _ := newRestoreModel(t, ws, false)
+
+	if got := m.searchbar.Query(); got != "foo" {
+		t.Fatalf("restored query = %q, want %q (D-28)", got, "foo")
+	}
+	if got := m.searchbar.Replacement(); got != "BAR" {
+		t.Fatalf("restored replace = %q, want %q (D-28)", got, "BAR")
+	}
+}
+
+// TestRestoreReplaceAutoRunsSearch (D-28): launch with a persisted query+replace
+// restores BOTH fields and auto-runs the search exactly once (the startSearch spy
+// fires). The auto-run flows through the existing Init guard (len(paths)>0 && query!="").
+func TestRestoreReplaceAutoRunsSearch(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace.Default()
+	ws.Folders = []string{dir}
+	ws.LastSearch.Query = "foo"
+	ws.LastSearch.Replace = "BAR"
+	m, _, searchCalls := newRestoreModel(t, ws, false)
+
+	if m.searchbar.Replacement() != "BAR" {
+		t.Fatalf("pre-Init restored replace = %q, want %q", m.searchbar.Replacement(), "BAR")
+	}
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init returned nil with a restored query+folders, want a non-nil auto-run Cmd (D-28)")
+	}
+	drainCmd(m, cmd)
+	if *searchCalls != 1 {
+		t.Fatalf("restored query auto-ran %d searches, want 1 (D-28)", *searchCalls)
+	}
+}
+
+// TestRestoreReplaceReDerivesAfterRun (D-28 / D-22): after the auto-run completes, a
+// NON-EMPTY restored replacement re-derives the [old][new] diff (reDeriveAfterRun
+// returns a non-nil derive Cmd); an EMPTY restored replacement leaves plain rows
+// (reDeriveAfterRun returns nil). reDeriveAfterRun is the established D-22 seam the
+// search-complete handler fires — restoring the replace text BEFORE Init is the only
+// new wiring needed for the diff to re-render after the auto-run.
+func TestRestoreReplaceReDerivesAfterRun(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("non-empty replace → re-derive after run", func(t *testing.T) {
+		ws := workspace.Default()
+		ws.Folders = []string{dir}
+		ws.LastSearch.Query = "foo"
+		ws.LastSearch.Replace = "BAR"
+		m, _, _ := newRestoreModel(t, ws, false)
+
+		if m.reDeriveAfterRun() == nil {
+			t.Fatal("non-empty restored replacement must re-derive the diff after the run (D-22), got nil Cmd")
+		}
+	})
+
+	t.Run("empty replace → no re-derive", func(t *testing.T) {
+		ws := workspace.Default()
+		ws.Folders = []string{dir}
+		ws.LastSearch.Query = "foo" // query set, replace empty
+		m, _, _ := newRestoreModel(t, ws, false)
+
+		if m.reDeriveAfterRun() != nil {
+			t.Fatal("empty restored replacement must NOT re-derive (D-18), want nil Cmd")
+		}
+	})
+}
+
+// TestRestoreReplaceNoQueryNoAutoRun (D-28): even when a replace text is restored, an
+// EMPTY restored query must NOT auto-run a search on launch (no full-tree scan).
+func TestRestoreReplaceNoQueryNoAutoRun(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace.Default()
+	ws.Folders = []string{dir}
+	ws.LastSearch.Query = "" // empty query
+	ws.LastSearch.Replace = "BAR"
+	m, _, searchCalls := newRestoreModel(t, ws, false)
+
+	cmd := m.Init()
+	drainCmd(m, cmd)
+	if *searchCalls != 0 {
+		t.Fatalf("empty query auto-ran %d searches despite a restored replace, want 0 (D-28 no full-tree scan)", *searchCalls)
+	}
+}
+
 // TestEmptyWorkspaceNoCWD: New seeded with an empty-Folders Workspace yields
 // m.paths with len==0 (NOT ["."]) — the implicit CWD default is gone (D-04).
 func TestEmptyWorkspaceNoCWD(t *testing.T) {
