@@ -628,26 +628,15 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Undo the last applied replace batch (RPL-06 / D-12/D-13). FOCUS-GATED per D-15:
-	// it fires ONLY when a non-input pane (results/preview) holds focus AND a batch is
-	// available (hasUndo). A literal `u` typed in a focused text field (query/replace/
-	// include/exclude) falls through to handleSearchBarKey and is inserted as text —
-	// never a command. With no undo available the key is inert here and (from a non-
-	// input pane) falls through to the no-op pane switch below. The restore runs OFF
-	// the Update loop; the batch is consumed when its ReplaceDoneMsg returns.
-	if key.Matches(msg, m.keys.Undo) && !inTextField(m.focus) && m.hasUndo {
-		return m, m.undoNow()
-	}
-
-	// Ctrl+Z — the focus-INDEPENDENT undo trigger (D-26, revised from Ctrl+U). It undoes
+	// Ctrl+Z — the SOLE undo trigger (D-26 amended: the bare `u` undo is removed). It undoes
 	// the last applied replace batch regardless of focus (including while the search or
 	// replace field is focused): a Ctrl-combo is unambiguous even inside a text field
-	// (D-15), so unlike the bare `u` above it carries NO !inTextField guard. It is the
-	// SAME undoNow → restoreFn seam the bare `u` calls — a single shared restore path, no
-	// fork (T-05-33). Bubble Tea runs the terminal in raw mode (ISIG off), so ctrl+z
-	// arrives here as a key event, NOT SIGTSTP — returning the undo Cmd (never tea.Suspend)
-	// keeps the app foregrounded. Placed alongside Undo/ReplaceTrigger: AFTER the modal-
-	// capture switch (an open modal still owns input) and BEFORE the pane-cycle switch.
+	// (D-15), so it carries NO !inTextField guard. Bubble Tea runs the terminal in raw mode
+	// (ISIG off), so ctrl+z arrives here as a key event, NOT SIGTSTP — returning the undo Cmd
+	// (never tea.Suspend) keeps the app foregrounded. Placed alongside ReplaceTrigger: AFTER
+	// the modal-capture switch (an open modal still owns input) and BEFORE the pane-cycle
+	// switch. A bare `u` is now ALWAYS literal text (it falls through to handleSearchBarKey in
+	// a focused field, or to the no-op pane switch from a non-input pane) and never undoes.
 	//
 	// D-23 DEFECT FIX (T-05-26/T-05-32): the chord is matched and CONSUMED (return) even
 	// when no batch is armed (m.hasUndo false) — only the WRITE is conditioned on hasUndo.
@@ -892,7 +881,7 @@ func applyStatus(done replace.ReplaceDoneMsg) string {
 	if done.OK == 1 {
 		fileWord = "file"
 	}
-	status := fmt.Sprintf("replaced %d %s · u to undo", done.OK, fileWord)
+	status := fmt.Sprintf("replaced %d %s · ctrl+z to undo", done.OK, fileWord)
 	if n := len(done.SkippedTOCTOU); n > 0 {
 		status += fmt.Sprintf(" · skipped %d changed on disk", n)
 	}
@@ -913,14 +902,12 @@ func undoStatus(done replace.ReplaceDoneMsg) string {
 	return fmt.Sprintf("undone — restored %d %s", done.OK, fileWord)
 }
 
-// setHasUndo flips the hasUndo flag AND keeps the Undo key.Binding's enabled state
-// in lockstep so the help-bar hint (`u undo last replace`) appears exactly when undo
-// is available and disappears the moment a batch is consumed/cleared (D-13). Routing
-// the help visibility through the same setter as the routing guard makes the bar and
-// the live `u` behavior structurally impossible to drift.
+// setHasUndo flips the hasUndo flag — the runtime guard the ctrl+z undo trigger reads
+// (D-26 amended). The bare `u` undo binding (and its help-bar enable/disable gate) is
+// removed, so there is no key.Binding to keep in lockstep here; ctrl+z is always shown in
+// the help bar and the hasUndo flag alone decides whether it acts.
 func (m *Model) setHasUndo(v bool) {
 	m.hasUndo = v
-	m.keys.Undo.SetEnabled(v)
 }
 
 // undoNow returns the restore Cmd (OFF the Update loop — D-12 never in Update). It

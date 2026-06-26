@@ -58,8 +58,7 @@ type keyMap struct {
 	ExcludeMatch   key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
 	ExcludeFile    key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 	CycleScope     key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
-	Undo           key.Binding // u — undo the last applied replace batch (RPL-06, D-12/D-13). Non-input pane only: a literal `u` typed in a focused field is text (D-15), never a command. Surfaced in the help bar only after an apply (hasUndo).
-	UndoTrigger    key.Binding // ctrl+z — focus-INDEPENDENT undo of the last applied replace batch (D-26, revised from ctrl+u). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so unlike the bare `u` it carries NO !inTextField guard; the runtime hasUndo guard gates whether it acts. Added ALONGSIDE `u` (results-pane only), mirroring how ReplaceTrigger (ctrl+r) sits beside the results-pane Enter CTA. Bubble Tea runs the terminal in raw mode (ISIG off) so ctrl+z is a key event, NOT SIGTSTP — the handler returns the undo Cmd and NEVER tea.Suspend, so the app does not background.
+	UndoTrigger    key.Binding // ctrl+z — the SOLE undo of the last applied replace batch (D-26 amended: the bare `u` undo is removed). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so it carries NO !inTextField guard; the runtime hasUndo guard gates whether it acts. Bubble Tea runs the terminal in raw mode (ISIG off) so ctrl+z is a key event, NOT SIGTSTP — the handler returns the undo Cmd and NEVER tea.Suspend, so the app does not background.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -176,20 +175,11 @@ func newKeyMap() keyMap {
 			key.WithKeys("space"),
 			key.WithHelp("space", "scope"),
 		),
-		Undo: key.NewBinding(
-			key.WithKeys("u"),
-			key.WithHelp("u", "undo last replace"),
-			// Starts disabled: the undo hint surfaces in the help bar ONLY after an
-			// apply stores a batch (hasUndo). The model flips this via SetEnabled when
-			// undoStore is set/cleared, so the help bar and the live `u` routing can
-			// never drift (D-13).
-			key.WithDisabled(),
-		),
 		UndoTrigger: key.NewBinding(
 			key.WithKeys("ctrl+z"),
 			key.WithHelp("ctrl+z", "undo"),
-			// No WithDisabled: unlike the bare `u` help hint, ctrl+z is a fixed chord;
-			// the runtime hasUndo guard in handleKey gates whether it acts (D-26).
+			// No WithDisabled: ctrl+z is a fixed chord and the SOLE undo (D-26 amended);
+			// the runtime hasUndo guard in handleKey gates whether it acts.
 		),
 	}
 }
@@ -207,12 +197,12 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 var resizeHint = key.NewBinding(key.WithHelp("[/]", "resize"))
 
 // ShortHelp implements help.KeyMap — the one-line help set, refreshed to the FINAL
-// keymap (D-29): "enter run/open · ctrl+f folders · ctrl+r replace all · ctrl+z undo ·
-// tab fields · ↑↓ move · ⌥ toggles · space expand · [/] resize · q quit". The bare `u`
-// undo hint (k.Undo) surfaces only after an apply (it starts disabled, SetEnabled-driven
-// — D-13); ctrl+z is always shown. No stale bare-`f` or ambiguous "enter search" hint.
+// keymap (D-29/D-26): "enter run/open · ctrl+f folders · ctrl+r replace all · ctrl+z undo ·
+// tab fields · ↑↓ move · ⌥ toggles · space expand · [/] resize · q quit". D-26 amended: the
+// bare `u` undo is REMOVED, so ctrl+z is the only undo hint. No stale bare-`f` or ambiguous
+// "enter search" hint.
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.Undo, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
+	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.NextPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -222,7 +212,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.UndoTrigger, k.OpenFolders, k.CycleScope},
+		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.UndoTrigger, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }
