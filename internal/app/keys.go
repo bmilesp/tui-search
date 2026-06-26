@@ -54,11 +54,12 @@ type keyMap struct {
 	RemoveFolder key.Binding // delete — remove the selected folder while the modal is open (WS-02, D-11). NOT a bare letter: the modal's add-folder input owns text, so a literal-path char like `x` must never be a command (CR-01).
 
 	// Phase 5 (replace-engine) bindings.
-	ReplaceAll   key.Binding // enter — the replace-all CTA (RPL-05, D-03). The replace field is always present (D-01 amended); shares "enter" with Submit, disambiguated by a non-empty replacement + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
-	ExcludeMatch key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
-	ExcludeFile  key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
-	CycleScope   key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
-	Undo         key.Binding // u — undo the last applied replace batch (RPL-06, D-12/D-13). Non-input pane only: a literal `u` typed in a focused field is text (D-15), never a command. Surfaced in the help bar only after an apply (hasUndo).
+	ReplaceAll     key.Binding // enter — the replace-all CTA (RPL-05, D-03). The replace field is always present (D-01 amended); shares "enter" with Submit, disambiguated by a non-empty replacement + results focus in handleKey, so it never opens the confirm gate while merely selecting a result.
+	ReplaceTrigger key.Binding // ctrl+r — focus-INDEPENDENT find-&-replace trigger (D-23). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so it opens the Confirm Replace modal (RPL-05/D-03) from anywhere — distinct from ReplaceAll ("enter", the results-pane CTA). Guarded on a non-empty replacement + a derived batch so it never opens an empty confirm.
+	ExcludeMatch   key.Binding // x — exclude/include the focused match (RPL-04, D-09). Results-pane only (literal text in a field).
+	ExcludeFile    key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
+	CycleScope     key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
+	Undo           key.Binding // u — undo the last applied replace batch (RPL-06, D-12/D-13). Non-input pane only: a literal `u` typed in a focused field is text (D-15), never a command. Surfaced in the help bar only after an apply (hasUndo).
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -159,6 +160,10 @@ func newKeyMap() keyMap {
 			key.WithKeys("enter"),
 			key.WithHelp("⏎", "replace all"),
 		),
+		ReplaceTrigger: key.NewBinding(
+			key.WithKeys("ctrl+r"),
+			key.WithHelp("ctrl+r", "replace all"),
+		),
 		ExcludeMatch: key.NewBinding(
 			key.WithKeys("x"),
 			key.WithHelp("x", "exclude"),
@@ -202,7 +207,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceAll, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.OpenFolders, k.CycleScope},
+		{k.ReplaceAll, k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.Undo, k.OpenFolders, k.CycleScope},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

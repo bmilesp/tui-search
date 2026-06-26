@@ -539,6 +539,26 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.undoNow()
 	}
 
+	// Ctrl+R — the focus-INDEPENDENT find-&-replace trigger (D-23). It opens the
+	// Confirm Replace modal (RPL-05/D-03) regardless of focus: a Ctrl-combo is
+	// unambiguous even while a text field is focused (D-15), so unlike the bare-letter
+	// commands above it carries NO !inTextField guard. It is placed AFTER the modal-
+	// capture switch (so an open modal still owns input and ctrl+r cannot re-open over
+	// itself) and BEFORE the pane-cycle switch, mirroring OpenFolders/Undo. GUARD
+	// (T-05-22): it only opens when a derived batch with a non-empty replacement exists
+	// — an empty replacement OR no included edits surfaces the type-a-replacement
+	// affordance instead of an EMPTY confirm. openConfirm re-checks the included count
+	// as defense-in-depth. It NEVER writes: openConfirm only sets modalConfirm; applyFn
+	// fires solely on Enter inside handleConfirmKey (T-05-23). Enter in the search field
+	// still only runs the search (unchanged); the results-pane Enter CTA stays too.
+	if key.Matches(msg, m.keys.ReplaceTrigger) {
+		if m.searchbar.Replacement() == "" || len(m.results.IncludedFileEdits(m.latestEdits)) == 0 {
+			m.statusMsg = "type a replacement, then ctrl+r to replace all"
+			return m, nil
+		}
+		return m.openConfirm()
+	}
+
 	// D-01 AMENDED: the replace row is PERMANENT — there is no reveal/toggle key. The
 	// field is always present under the query and is reached purely by sub-focus
 	// navigation (Tab/↓ cycle: query→replace→include→exclude→toggles) or a mouse

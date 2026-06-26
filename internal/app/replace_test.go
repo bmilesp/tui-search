@@ -324,8 +324,10 @@ func (d *replaceDriver) driveDerive(t *testing.T) {
 	}
 }
 
-// ctrlR is the focus-independent Ctrl+R keypress (D-23).
-var ctrlR = tea.KeyPressMsg{Code: 'r', Text: "r", Mod: tea.ModCtrl}
+// ctrlR is the focus-independent Ctrl+R keypress (D-23). A real terminal Ctrl+R
+// carries NO Text (the modifier suppresses the printable rune), so omitting Text
+// here makes String() resolve to "ctrl+r" — the form key.Matches expects.
+var ctrlR = tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
 
 // TestCtrlROpensConfirmFromSearchFocus verifies D-23: Ctrl+R opens the Confirm
 // Replace modal even while the SEARCH field is focused (a Ctrl-combo is safe per
