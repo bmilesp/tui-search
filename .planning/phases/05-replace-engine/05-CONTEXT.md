@@ -211,6 +211,11 @@ preservation).
   cannot distinguish `Ctrl+Enter` from `Enter`. **Enter in the search field still
   just runs the search** (unchanged). The existing results-pane path may remain as a
   secondary trigger. Planned as plan **05-07**.
+  **DEFECT FIX (verification feedback 2026-06-26):** the focus-independent Ctrl-combos
+  (`Ctrl+R` replace, `Ctrl+Z` undo) MUST be matched in the app key router **BEFORE**
+  the keystroke is forwarded to the focused text input — otherwise the searchbar
+  textinput consumes `Ctrl+R` as an edit (observed: it deleted/edited the query
+  instead of opening the confirm modal). Fixed in plan **05-09**.
 
 ### Apply/Undo View Loop (folded in via verification feedback 2026-06-26)
 > Make the apply → inspect → undo loop intuitive. Planned as plan **05-08**.
@@ -230,6 +235,16 @@ preservation).
   it does NOT background the process. A Ctrl-combo is safe even while a text field is
   focused (D-15). Added ALONGSIDE the existing focus-gated bare **`u`** (results pane
   only) — mirroring the Ctrl+R / results-Enter pairing for replace.
+
+### Live Search (folded in via verification feedback 2026-06-26)
+> Planned as plan **05-09** (with the D-23 Ctrl+R routing fix).
+- **D-27:** **Live debounced search.** Typing in the **query field** (and changing the
+  **include/exclude** globs or the **case/word/regex** toggles) **auto-runs the search
+  after a ~250ms debounce** — the user no longer has to press Enter. **Enter still
+  forces an immediate search.** Reuses the existing search epoch/streaming + stale-drop
+  infrastructure (mirror the replace `scheduleDerive` debounce); each new debounced run
+  cancels the in-flight one. With a non-empty replace field the diff re-derives over the
+  new results via D-22 (`reDeriveAfterRun`). Empty query → clears results (no run).
 
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
