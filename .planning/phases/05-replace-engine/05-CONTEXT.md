@@ -147,9 +147,10 @@ preservation).
   governing routing rule for every single-key binding in the phase.
 - **D-16:** **Mouse support.** **Clicking a pane focuses it** (search bar, results,
   preview); clicking the (always-visible, per amended D-01) replace row focuses it.
-  The **results pane scrolls with the mouse wheel** in addition to arrow keys. Uses
-  Bubble Tea v2 native mouse events (per CLAUDE.md; bubblezone only if native
-  hit-testing is insufficient).
+  **BOTH the results pane AND the preview pane scroll with the mouse wheel** (AMENDED
+  2026-06-26 — preview wheel scroll added) in addition to arrow keys. Uses Bubble Tea
+  v2 native mouse events (per CLAUDE.md; bubblezone only if native hit-testing is
+  insufficient).
 - **D-17:** **Single-line results rows.** Each result/diff row renders on **one
   line**: a **line number**, then the context, with **overflow truncated by an
   ellipsis (…) — no wrapping**. This applies to both plain search rows and the
@@ -209,8 +210,11 @@ preservation).
   RPL-05/D-03) and works **regardless of focus** (a Ctrl-combo is safe even while a
   text field is focused, per D-15). Chosen over `Ctrl+Enter` because most terminals
   cannot distinguish `Ctrl+Enter` from `Enter`. **Enter in the search field still
-  just runs the search** (unchanged). The existing results-pane path may remain as a
-  secondary trigger. Planned as plan **05-07**.
+  just runs the search** (unchanged). Planned as plan **05-07**.
+  **AMENDED (verification feedback 2026-06-26):** `Ctrl+R` is now the SOLE replace-all
+  trigger. The results-pane **Enter** no longer opens the confirm modal — instead
+  **Enter on a results row opens that file in the preview pane** (select-to-preview).
+  This removes the confusing "Enter in the results triggers replace" behavior.
   **DEFECT FIX (verification feedback 2026-06-26):** the focus-independent Ctrl-combos
   (`Ctrl+R` replace, `Ctrl+Z` undo) MUST be matched in the app key router **BEFORE**
   the keystroke is forwarded to the focused text input — otherwise the searchbar
