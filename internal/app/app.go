@@ -564,15 +564,23 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// replace field is focused): a Ctrl-combo is unambiguous even inside a text field
 	// (D-15), so unlike the bare `u` above it carries NO !inTextField guard. It is the
 	// SAME undoNow → restoreFn seam the bare `u` calls — a single shared restore path, no
-	// fork (T-05-33). GUARDED on m.hasUndo exactly like the bare `u`: folding hasUndo
-	// into the condition means that with no batch armed the branch is NOT entered, so it
-	// fires neither a restore nor a write (T-05-32) and falls through inert. Bubble Tea
-	// runs the terminal in raw mode (ISIG off), so ctrl+z arrives here as a key event,
-	// NOT SIGTSTP — returning the undo Cmd (never tea.Suspend) keeps the app foregrounded.
-	// Placed alongside Undo/ReplaceTrigger: AFTER the modal-capture switch (an open modal
-	// still owns input) and BEFORE the pane-cycle switch.
-	if key.Matches(msg, m.keys.UndoTrigger) && m.hasUndo {
-		return m, m.undoNow()
+	// fork (T-05-33). Bubble Tea runs the terminal in raw mode (ISIG off), so ctrl+z
+	// arrives here as a key event, NOT SIGTSTP — returning the undo Cmd (never tea.Suspend)
+	// keeps the app foregrounded. Placed alongside Undo/ReplaceTrigger: AFTER the modal-
+	// capture switch (an open modal still owns input) and BEFORE the pane-cycle switch.
+	//
+	// D-23 DEFECT FIX (T-05-26/T-05-32): the chord is matched and CONSUMED (return) even
+	// when no batch is armed (m.hasUndo false) — only the WRITE is conditioned on hasUndo.
+	// Folding hasUndo into the `if` (as before) let a no-batch ctrl+z fall THROUGH to the
+	// focused query textinput, which (for the Text-bearing terminal encoding — see
+	// isCtrlChord) inserted a stray `z` into the query. Consuming the chord here makes it
+	// inert-but-swallowed: with a batch it restores; with none it is a no-op that NEVER
+	// edits the query and NEVER fires a restore/write.
+	if isCtrlChord(msg, 'z') {
+		if m.hasUndo {
+			return m, m.undoNow()
+		}
+		return m, nil // no batch — inert, but swallow the chord (never leak to the textinput)
 	}
 
 	// Ctrl+R — the focus-INDEPENDENT find-&-replace trigger (D-23). It opens the
@@ -587,7 +595,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// as defense-in-depth. It NEVER writes: openConfirm only sets modalConfirm; applyFn
 	// fires solely on Enter inside handleConfirmKey (T-05-23). Enter in the search field
 	// still only runs the search (unchanged); the results-pane Enter CTA stays too.
-	if key.Matches(msg, m.keys.ReplaceTrigger) {
+	if isCtrlChord(msg, 'r') {
 		if m.searchbar.Replacement() == "" || len(m.results.IncludedFileEdits(m.latestEdits)) == 0 {
 			m.statusMsg = "type a replacement, then ctrl+r to replace all"
 			return m, nil
@@ -838,6 +846,24 @@ func (m Model) undoNow() tea.Cmd {
 // rather than an app command. The search bar hosts textinput fields, so `f`
 // there types a character; from the results/preview panes `f` opens the modal.
 func inTextField(f Focus) bool { return f == FocusSearchBar }
+
+// isCtrlChord reports whether msg is the Ctrl-combo for the given base letter
+// (e.g. ctrl+r / ctrl+z), matched by the decoded Code+Mod DIRECTLY rather than via
+// key.Matches/msg.String() (D-23 DEFECT FIX, T-05-25). THE REAL BUG: some terminals
+// deliver a Ctrl-chord WITH the base letter in the event's Text field (legacy /
+// modifyOtherKeys encodings). Bubble Tea's key.Matches compares msg.String(), and
+// String() returns the BARE letter ("r"/"z") whenever Text is non-empty — so
+// key.Matches(msg, ReplaceTrigger/UndoTrigger) returns FALSE for exactly those
+// terminals, and the chord falls THROUGH to the focused query textinput, which inserts
+// the letter (observed live: Ctrl+R appended/edited the query instead of opening the
+// confirm modal). Matching on the raw Code (the rune) + the ModCtrl bit is robust to
+// that stray Text: the focus-independent chords win BEFORE any textinput.Update,
+// regardless of the terminal's key-encoding mode. The keys.go ReplaceTrigger/
+// UndoTrigger bindings remain the single source of truth for the chord identity and
+// the help-bar copy; this helper is just the Text-resilient matcher in the router.
+func isCtrlChord(msg tea.KeyPressMsg, code rune) bool {
+	return msg.Mod&tea.ModCtrl != 0 && msg.Code == code
+}
 
 // handleModalKey routes a keypress while the folders modal owns input (the
 // capture state — Pitfall 4). The add-folder textinput is the active input
