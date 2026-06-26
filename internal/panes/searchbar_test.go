@@ -251,8 +251,10 @@ func TestToggleReplaceOpensAndJoinsFSM(t *testing.T) {
 		t.Fatalf("ToggleReplace should open the replace field")
 	}
 	out := b.View(true)
-	if !containsStr(out, "replace:") {
-		t.Fatalf("open replace should render the replace prompt; got:\n%s", out)
+	// The redundant "replace:" left-prompt was removed; the "Replace" label above
+	// the field is now the identifier that the replace row renders when open.
+	if !containsStr(out, "Replace") {
+		t.Fatalf("open replace should render the Replace label; got:\n%s", out)
 	}
 
 	// Cycling from query forward must now visit SubReplace within one full lap.

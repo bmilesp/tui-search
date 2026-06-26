@@ -116,7 +116,9 @@ func NewSearchBar(s theme.Styles) SearchBar {
 		replace: mk("Replace…"),
 		sub:     SubQuery,
 	}
-	b.replace.Prompt = "replace: " // UI-SPEC §Copywriting
+	// Replace uses the same default prompt as the other fields — the redundant
+	// "replace: " left-prompt is removed; the "Replace" label above the field is
+	// the identifier (verification feedback 2026-06-26).
 	b.query.Focus()
 	return b
 }
