@@ -34,9 +34,23 @@ type FoldersModal struct {
 	cursor   int                     // selected folder row (clamped to range)
 	addInput textinput.Model         // add-folder field with built-in suggestions (D-02)
 	errMsg   string                  // inline add-validation error (D-03); empty when none
+	focus    modalFocus              // which surface (input vs list) owns input (D-20)
 	width    int
 	height   int
 }
+
+// modalFocus is the folders-modal's input/list focus discriminator (D-20). It
+// applies the D-15 focus rule INSIDE the modal: while the path INPUT is focused a
+// printable key (`d`/`x`) types literally; only while the folder LIST is focused
+// can a delete command fire. This makes the accidental-mid-typing-delete bug
+// structurally impossible — the app router (handleModalKey) reads FocusedList() to
+// decide whether d/x are a remove command or literal text.
+type modalFocus int
+
+const (
+	focusInput modalFocus = iota // the add-folder path input owns input (default on open)
+	focusList                    // the folder list owns input — d/x delete here
+)
 
 // NewFoldersModal builds the modal from the injected Styles. The add-folder
 // input enables the built-in textinput completer (ShowSuggestions) so Tab
@@ -50,8 +64,40 @@ func NewFoldersModal(s theme.Styles) FoldersModal {
 	return FoldersModal{
 		styles:   s,
 		addInput: ti,
+		focus:    focusInput, // input is the default focus (type-a-path-first flow, D-20)
 	}
 }
+
+// FocusedList reports whether the folder LIST currently owns input (D-20). The app
+// router calls this to gate the delete command: d/delete/x remove the selected
+// folder ONLY when this returns true; while the input is focused those keys are
+// literal path text.
+func (m FoldersModal) FocusedList() bool { return m.focus == focusList }
+
+// InputFocused reports whether the add-folder PATH INPUT currently owns input
+// (the inverse of FocusedList) — the predicate the app router uses to forward
+// d/x to the textinput as literal text rather than treating them as commands (D-20).
+func (m FoldersModal) InputFocused() bool { return m.focus == focusInput }
+
+// ToggleFocus flips focus between the add-folder input and the folder list (D-20,
+// driven by Tab). It Focus()es the add input when switching to the input and
+// Blur()s it when switching to the list, so the textinput cursor only blinks on the
+// live surface and the list keys (d/x to delete, arrows to navigate) are reachable
+// without the input swallowing them.
+func (m *FoldersModal) ToggleFocus() {
+	if m.focus == focusInput {
+		m.focus = focusList
+		m.addInput.Blur()
+		return
+	}
+	m.focus = focusInput
+	m.addInput.Focus()
+}
+
+// SelectedIndexForTest exposes the current cursor index for tests asserting list
+// navigation while the list is focused (D-20). It is a read-only test seam — the
+// app never depends on the raw index.
+func (m FoldersModal) SelectedIndexForTest() int { return m.cursor }
 
 // SetFolders replaces the folder list (the app passes the on-open re-validated
 // FolderState slice from workspace.ReValidate — D-08) and clamps the cursor.
@@ -243,7 +289,15 @@ func (m FoldersModal) View() string {
 
 	// Title (Title Case per UI-SPEC) — reuse the bold-lavender field label role.
 	rows = append(rows, m.styles.FieldLabelActive.Render("Workspace Folders"))
-	rows = append(rows, "")
+
+	// A "Folders" list header that renders lavender (FieldLabelActive) when the LIST
+	// owns focus, otherwise plain bold — so the user can see which surface is live
+	// (D-20). Color comes only from the injected styles (SC-5).
+	if m.focus == focusList {
+		rows = append(rows, m.styles.FieldLabelActive.Render("Folders"))
+	} else {
+		rows = append(rows, m.styles.Base.Bold(true).Render("Folders"))
+	}
 
 	// Folder list (or the empty-list copy).
 	if len(m.folders) == 0 {
@@ -255,6 +309,13 @@ func (m FoldersModal) View() string {
 	}
 	rows = append(rows, "")
 
+	// Add-input label: lavender when the INPUT owns focus (D-20), else plain bold.
+	if m.focus == focusInput {
+		rows = append(rows, m.styles.FieldLabelActive.Render("Add Folder"))
+	} else {
+		rows = append(rows, m.styles.Base.Bold(true).Render("Add Folder"))
+	}
+
 	// Add input + inline error directly under it (no blank row) when set.
 	rows = append(rows, m.addInput.View())
 	if m.errMsg != "" {
@@ -262,9 +323,16 @@ func (m FoldersModal) View() string {
 	}
 	rows = append(rows, "")
 
-	// Faint hint lines (BorderMuted via the Banner role).
-	rows = append(rows, m.styles.Banner.Render("tab to complete · enter to add · esc to close"))
-	rows = append(rows, m.styles.Banner.Render("del remove · ↑/↓ select"))
+	// Faint hint lines (BorderMuted via the Banner role) — reflect the focus model
+	// (D-20): while the input is focused the hints show the add/list-toggle keys;
+	// while the list is focused they show the delete/select/toggle keys.
+	if m.focus == focusList {
+		rows = append(rows, m.styles.Banner.Render("d/del remove · ↑/↓ select · tab to input"))
+		rows = append(rows, m.styles.Banner.Render("esc to close"))
+	} else {
+		rows = append(rows, m.styles.Banner.Render("tab to folder list · enter to add · esc to close"))
+		rows = append(rows, m.styles.Banner.Render("type a path · ↑/↓ to complete"))
+	}
 
 	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
 
