@@ -196,6 +196,22 @@ preservation).
   focused). Default scope is **All folders** (no behavior change until the user picks
   one). Planned as plan **05-06**.
 
+### Replace Trigger & Diff Persistence (folded in via verification feedback 2026-06-26)
+> Surfaced during undo verification. The replace diff was being wiped by a search
+> re-run, and there was no clear find-&-replace trigger from the search pane.
+- **D-22:** **The inline replace diff persists across a search re-run.** Pressing
+  Enter in the search field re-runs the search; while the **replace field has text**,
+  the results must **re-derive and keep showing the `[old][new]` diff** once the new
+  results arrive — NOT reset to plain highlighted matches. (An empty replace field
+  still shows plain results per D-18.) Implementation: after a search completes, if
+  `Replacement() != ""`, re-trigger the derive so the diff re-renders.
+- **D-23:** **`Ctrl+R` triggers find & replace** (opens the Confirm Replace modal,
+  RPL-05/D-03) and works **regardless of focus** (a Ctrl-combo is safe even while a
+  text field is focused, per D-15). Chosen over `Ctrl+Enter` because most terminals
+  cannot distinguish `Ctrl+Enter` from `Enter`. **Enter in the search field still
+  just runs the search** (unchanged). The existing results-pane path may remain as a
+  secondary trigger. Planned as plan **05-07**.
+
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
   accent, no raw hex — SC-5).
