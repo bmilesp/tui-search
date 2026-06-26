@@ -169,11 +169,19 @@ Plans:
 
 **Wave 3** *(blocked on 05-01, 05-02)*
 
-- [ ] 05-03-PLAN.md — apply engine: atomic write + EOL/perms preserve (RPL-07/D-14), sha256 TOCTOU skip (D-11), per-match/file exclude (RPL-04/D-09), mandatory Confirm Replace modal (RPL-05/D-03)
+- [x] 05-03-PLAN.md — apply engine: atomic write + EOL/perms preserve (RPL-07/D-14), sha256 TOCTOU skip (D-11), per-match/file exclude (RPL-04/D-09), mandatory Confirm Replace modal (RPL-05/D-03)
 
 **Wave 4** *(blocked on 05-01, 05-03)*
 
 - [ ] 05-04-PLAN.md — undo: in-memory snapshot before write (D-12), `u` atomic exact-bytes restore, single-level/session-scoped/clear-on-quit (RPL-06/D-13)
+
+**Wave 5** *(folded-in checkpoint feedback, blocked on 05-02, 05-03)*
+
+- [x] 05-05-PLAN.md — focus-based key routing (D-15, the stolen-`r` fix), always-visible replace row (D-01 final), native mouse click-focus + wheel scroll (D-16), single-line line-numbered results with 75% context window (D-17), + D-18/D-19 verification fixes
+
+**Wave 6** *(folded-in verification feedback, blocked on 05-05)*
+
+- [x] 05-06-PLAN.md — folders-modal list-vs-input delete focus (D-20), per-folder search-scope selector feeding BuildArgs (D-21)
 
 ### Phase 6: Inline Editing + Mouse Polish
 
@@ -228,6 +236,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 2. Search Core | 3/3 | Complete   | 2026-06-21 |
 | 3. Preview Pane | 3/3 | Complete   | 2026-06-22 |
 | 4. Workspace Persistence | 3/3 | Complete   | 2026-06-24 |
-| 5. Replace Engine | 2/4 | In Progress|  |
+| 5. Replace Engine | 5/6 | In Progress|  |
 | 6. Inline Editing + Mouse Polish | 0/2 | Not started | - |
 | 7. Theming Extensions + Named Workspaces | 0/3 | Not started | - |
