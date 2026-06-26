@@ -196,6 +196,11 @@ preservation).
   (it only reacts to its selection keys when focused, never while a text field is
   focused). Default scope is **All folders** (no behavior change until the user picks
   one). Planned as plan **05-06**.
+  **AMENDED (verification feedback 2026-06-26):** the **"All folders" option is
+  REMOVED** — the scope is **always exactly ONE workspace folder**. The selector
+  **remembers the last-selected folder** and **persists it** (workspace config) so it
+  is restored on reopen. Default on first use = the first workspace folder. Cycling
+  moves only among the actual folders (no "All"). Re-planned in plan **05-10**.
 
 ### Replace Trigger & Diff Persistence (folded in via verification feedback 2026-06-26)
 > Surfaced during undo verification. The replace diff was being wiped by a search
@@ -223,18 +228,25 @@ preservation).
 
 ### Apply/Undo View Loop (folded in via verification feedback 2026-06-26)
 > Make the apply → inspect → undo loop intuitive. Planned as plan **05-08**.
-- **D-24:** **After a successful apply, the results collapse to the affected FILE
-  PATHS ONLY** — the per-line context/diff lines are removed (they showed the now-stale
-  pre-replace lines, which no longer match the original query). Each affected file path
-  remains as a selectable row so the user can open it in the **preview pane** and
-  inspect the replaced (new) content. (REFINED 2026-06-26: originally "clear the diff →
-  plain rows," but plain rows still showed stale matched lines; post-apply now shows a
-  file-path-only summary of what was changed.) The undo batch stays armed (D-25/D-26);
-  undo re-runs the search and brings the diff back.
+- **D-24:** **After a successful apply, the search is re-pointed at the replaced
+  text for verification.** On a successful apply: set the **query field ← the applied
+  replacement text**, set the **replace field ← empty**, and **re-run the search**. The
+  results then show the NEW (replaced) text in context as plain matches — letting the
+  user immediately confirm where the replacements landed. (SUPERSEDED HISTORY: this was
+  briefly "clear diff → plain rows," then "collapse to affected file paths"; the
+  query-swap + re-run is the final 2026-06-26 behavior — re-planned in plan **05-10**,
+  which removes the `stateApplied` file-paths-only view.) The undo batch stays armed
+  (D-25/D-26).
 - **D-25:** **Undo re-triggers the search** so the diff lines reappear. After undo
-  restores the original bytes, re-running the search re-finds the matches, and
-  because the replace field still holds text, the D-22 re-derive renders the
-  `[old][new]` diff again — the user is back to the pre-apply "pending replace" view.
+  restores the original bytes, re-running the search re-finds the matches and the
+  D-22 re-derive renders the `[old][new]` diff again — the user is back to the
+  pre-apply "pending replace" view. **AMENDED (2026-06-26):** because D-24 now swaps
+  the query to the replacement text and clears the replace field on apply, **undo must
+  also restore the PRE-APPLY query and replacement fields** (query ← the original
+  search term, replace ← the replacement) before re-running — otherwise the re-run
+  would search for the new text against reverted bytes and find nothing. So the apply
+  handler snapshots the pre-apply query+replacement alongside the byte snapshot, and
+  undo restores all three (bytes + query + replacement) then re-runs.
 - **D-26:** **`Ctrl+Z` undoes the last replace, focus-independent (any pane).**
   Chosen (revised 2026-06-26) over Ctrl+U for cross-app muscle-memory — `Ctrl+Z` is
   the universal undo for non-terminal users. It is safe HERE because Bubble Tea runs
