@@ -253,8 +253,27 @@ preservation).
   the terminal in raw mode (ISIG off), so `Ctrl+Z` is delivered as a key event, not a
   SIGTSTP signal — the app must bind it to undo and **never return `tea.Suspend`**, so
   it does NOT background the process. A Ctrl-combo is safe even while a text field is
-  focused (D-15). Added ALONGSIDE the existing focus-gated bare **`u`** (results pane
-  only) — mirroring the Ctrl+R / results-Enter pairing for replace.
+  focused (D-15). **AMENDED (verification feedback 2026-06-26):** `Ctrl+Z` is the
+  **SOLE** undo key — the bare **`u`** binding is **REMOVED** (it was redundant and ate
+  a literal `u` only when results-focused). Update the help bar to drop the `u undo`
+  hint and show only `ctrl+z undo`. Re-planned in plan **05-12**.
+
+### Replace Preview & Focus Model (folded in via verification feedback 2026-06-26)
+> Planned as plan **05-12**.
+- **D-30:** **The preview pane shows the REPLACED text while a replacement is active.**
+  Extends D-10: when the replace field is non-empty and a derive exists, the right
+  preview pane renders the selected file **with the replacement applied in-memory**
+  (the would-be result, NOT the original bytes), and the **replaced spans are
+  highlighted like a found-pattern match** (reuse the match-highlight style). This lets
+  the user preview exactly what each file becomes before applying. When the replace
+  field is empty, the preview shows the original file with the normal match highlight
+  (current D-10 behavior). The preview is derived in-memory only — nothing is written.
+- **D-31:** **Two-axis keyboard focus.** **`Tab` (and `Shift`-less) cycles FORWARD
+  through the SEARCH INPUTS** (the searchbar sub-focus: query → replace → include →
+  exclude → toggles/scope) — it no longer changes pane focus. **`Shift+Tab` cycles
+  focus between the three PANES** (search bar → results → preview → search bar).
+  (`Alt+Tab` was rejected — the desktop environment intercepts it.) Both `Tab` and
+  `Shift+Tab` MUST appear in the bottom help bar (`tab fields · shift+tab panes`).
 
 ### Live Search (folded in via verification feedback 2026-06-26)
 > Planned as plan **05-09** (with the D-23 Ctrl+R routing fix).
