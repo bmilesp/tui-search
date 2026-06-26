@@ -475,7 +475,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusMsg = undoStatus(msg)
 		m.undoStore = nil
 		m.setHasUndo(false)
-		return m, nil
+		// D-25: the restored bytes re-match the original query, so re-run the search
+		// through the SAME launchSearch path Enter uses (rerunSearch is its (model,cmd)
+		// wrapper). launchSearch bumps searchEpoch + Reset()s the results; the already-
+		// wired reDeriveAfterRun on search-complete (D-22) then re-renders the [old][new]
+		// diff because the replace field still holds text — back to the pre-apply
+		// pending-replace view. With an EMPTY replacement the re-run still happens but
+		// reDeriveAfterRun returns nil, leaving plain rows (D-18). No parallel rg
+		// invocation and no direct reDeriveAfterRun call here — the re-render flows only
+		// through the search-complete path (T-05-31). An empty workspace short-circuits
+		// launchSearch to ShowEmptyPrompt (nil Cmd) — fine, nothing to re-match.
+		return m.rerunSearch()
 
 	case spinner.TickMsg:
 		if !m.inFlight {
