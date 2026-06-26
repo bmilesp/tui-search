@@ -348,6 +348,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cancel != nil {
 				m.cancel() // SC-4: cancel rg the moment the 2000th match lands
 			}
+			// D-22: a capped run is ALSO a terminal completion of the run (rg emits
+			// no summary after the kill), so the inline diff must re-render over the
+			// fresh capped results too. Re-arm the SAME debounced derive when the
+			// replace field has text — batched with the stream drain. An empty
+			// replacement leaves plain rows (D-18).
+			return m, tea.Batch(search.WaitForMsg(m.streamCh), m.reDeriveAfterRun())
 		}
 		return m, search.WaitForMsg(m.streamCh)
 
@@ -364,7 +370,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.results.Finish(msg.Matches)
 		m.stopSearch()
-		return m, nil
+		// D-22: a search re-run Reset()s the results and streams plain matches,
+		// wiping the inline [old][new] diff. When the replace field holds text,
+		// re-arm the SAME debounced epoch-guarded derive (D-02) so deriveNow
+		// recomputes the diff against the FRESH results — the diff re-renders
+		// without the user retyping. An EMPTY replacement leaves plain rows (D-18).
+		return m, m.reDeriveAfterRun()
 
 	case search.ErrMsg:
 		if msg.Epoch != m.searchEpoch {
@@ -958,6 +969,23 @@ func (m *Model) scheduleSave() tea.Cmd {
 	return tea.Tick(saveDebounceInterval, func(time.Time) tea.Msg {
 		return saveDebounceMsg{token: tok}
 	})
+}
+
+// reDeriveAfterRun re-arms the inline diff derive after a search run terminates
+// (SummaryMsg or the 2000-cap kill — both complete the run). It is the D-22 hook:
+// a re-run Reset()s the results and streams plain matches, so the previously
+// rendered [old][new] diff is gone; when the replace field still holds text we
+// re-fire the SAME debounced, epoch-guarded derive (scheduleDerive) the replace
+// field's typing arms (D-02) so deriveNow recomputes the diff against the FRESH
+// results — the diff re-renders with no retype. An EMPTY replacement returns nil:
+// plain match rows show (D-18). deriveNow itself also short-circuits an empty
+// replacement to an empty PerFile, so skipping the arm here is the cheaper
+// equivalent. No parallel debounce is introduced — scheduleDerive is reused verbatim.
+func (m *Model) reDeriveAfterRun() tea.Cmd {
+	if m.searchbar.Replacement() == "" {
+		return nil
+	}
+	return m.scheduleDerive()
 }
 
 // scheduleDerive arms a debounced replace derive: it bumps the epoch, captures it,
