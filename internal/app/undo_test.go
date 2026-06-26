@@ -105,24 +105,22 @@ func TestApplyArmsUndoWithSnapshot(t *testing.T) {
 	if string(got) != "foo bar baz\n" {
 		t.Fatalf("snapshot must be the pre-write ORIGINAL bytes; got %q", got)
 	}
-	if !d.m.keys.Undo.Enabled() {
-		t.Fatalf("the help-bar undo hint must enable once a batch is armed (D-13)")
-	}
 }
 
-// TestUndoOverNonInputPaneRestoresOnce asserts `u` over a NON-INPUT pane (results)
+// TestUndoOverNonInputPaneRestoresOnce asserts Ctrl+Z over a NON-INPUT pane (results)
 // fires the restore exactly once with the armed snapshot, reports the undone status,
-// and CONSUMES the batch (single-use — D-13).
+// and CONSUMES the batch (single-use — D-13). D-26: Ctrl+Z is now the SOLE undo key (the
+// bare `u` undo is removed), so this exercises the surviving undo path over a non-input pane.
 func TestUndoOverNonInputPaneRestoresOnce(t *testing.T) {
 	d := newUndoDriver(t)
 	d.applyBatch("/x/a.go", "foo bar baz", "foo bar baz\n", search.ByteRange{Start: 4, End: 7})
 
 	d.m.focus = FocusResults // a non-input pane holds focus
-	cmd := d.step(tea.KeyPressMsg{Code: 'u', Text: "u"})
-	d.step(runCmd(cmd)) // deliver the restore ReplaceDoneMsg
+	cmd := d.step(ctrlZ)     // D-26: ctrl+z is the sole undo
+	d.step(runCmd(cmd))      // deliver the restore ReplaceDoneMsg
 
 	if d.restoreCalls != 1 {
-		t.Fatalf("`u` over a non-input pane must restore exactly once; got %d", d.restoreCalls)
+		t.Fatalf("ctrl+z over a non-input pane must restore exactly once; got %d", d.restoreCalls)
 	}
 	if _, ok := d.restoreArg["/x/a.go"]; !ok {
 		t.Fatalf("restore must receive the armed snapshot for the applied path")
@@ -133,14 +131,30 @@ func TestUndoOverNonInputPaneRestoresOnce(t *testing.T) {
 	if d.m.hasUndo || d.m.undoStore != nil {
 		t.Fatalf("undo must be CONSUMED after a restore (single-use, D-13)")
 	}
-	if d.m.keys.Undo.Enabled() {
-		t.Fatalf("the undo hint must clear once the batch is consumed (D-13)")
-	}
 
-	// A second `u` with no batch armed is inert — no further restore.
-	d.step(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	// A second ctrl+z with no batch armed is inert — no further restore.
+	d.step(ctrlZ)
 	if d.restoreCalls != 1 {
-		t.Fatalf("`u` with no armed batch must not restore again; got %d", d.restoreCalls)
+		t.Fatalf("ctrl+z with no armed batch must not restore again; got %d", d.restoreCalls)
+	}
+}
+
+// TestBareUNoLongerUndoes asserts D-26: the bare `u` undo binding is REMOVED. A bare `u`
+// over the results pane does NOTHING (restoreCalls stays 0) and leaves the batch ARMED —
+// ctrl+z is the sole undo.
+func TestBareUNoLongerUndoes(t *testing.T) {
+	d := newUndoDriver(t)
+	d.applyBatch("/x/a.go", "foo bar baz", "foo bar baz\n", search.ByteRange{Start: 4, End: 7})
+
+	d.m.focus = FocusResults // a non-input pane holds focus
+	cmd := d.step(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	d.step(runCmd(cmd)) // deliver any emitted message (none should restore)
+
+	if d.restoreCalls != 0 {
+		t.Fatalf("a bare `u` over the results pane must NOT undo (D-26); restore called %d", d.restoreCalls)
+	}
+	if !d.m.hasUndo {
+		t.Fatalf("a bare `u` must leave the undo batch armed (D-26 — ctrl+z is the sole undo)")
 	}
 }
 
@@ -192,9 +206,9 @@ func TestSecondApplyReplacesUndoBatch(t *testing.T) {
 		t.Fatalf("second batch snapshot mismatch; got %q", got)
 	}
 
-	// `u` now restores the second batch only.
+	// ctrl+z now restores the second batch only (D-26: sole undo).
 	d.m.focus = FocusResults
-	cmd := d.step(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	cmd := d.step(ctrlZ)
 	d.step(runCmd(cmd))
 	if _, ok := d.restoreArg["/x/second.go"]; !ok || len(d.restoreArg) != 1 {
 		t.Fatalf("undo must restore ONLY the second batch (single-level, D-13); got %+v", d.restoreArg)

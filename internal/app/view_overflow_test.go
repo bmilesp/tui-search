@@ -81,7 +81,7 @@ func TestViewHeightFitsTerminalPopulated(t *testing.T) {
 	}
 	m.results.AddMatches(rows)
 	m.results.Finish(50)
-	m.statusMsg = "replaced 3 files · u to undo"
+	m.statusMsg = "replaced 3 files · ctrl+z to undo"
 
 	lines := viewLines(m)
 	if len(lines) != h {

@@ -238,6 +238,35 @@ func TestHelpBarFinalKeymap(t *testing.T) {
 	}
 }
 
+// TestHelpBarNoBareUndo (D-26): the help-bar bindings (asserted via the keymap's own
+// Help() strings) show `ctrl+z` `undo` and DO NOT surface a bare-`u` undo hint — the
+// bare `u` undo binding is removed; ctrl+z is the sole undo.
+func TestHelpBarNoBareUndo(t *testing.T) {
+	k := newKeyMap()
+
+	keysIn := map[string]bool{}
+	descsFor := map[string]string{}
+	collect := func(bs []key.Binding) {
+		for _, b := range bs {
+			h := b.Help()
+			keysIn[h.Key] = true
+			descsFor[h.Key] = h.Desc
+		}
+	}
+	collect(k.ShortHelp())
+	for _, col := range k.FullHelp() {
+		collect(col)
+	}
+
+	if !keysIn["ctrl+z"] {
+		t.Fatalf("help bar must still show the ctrl+z undo hint (D-26); keys=%v", keysIn)
+	}
+	// No binding may surface a bare-`u` undo hint anymore.
+	if descsFor["u"] != "" {
+		t.Fatalf("a binding still advertises a bare-`u` hint %q (D-26 — must be ctrl+z only)", descsFor["u"])
+	}
+}
+
 // containsRune reports whether s contains the rune r.
 func containsRune(s string, r rune) bool {
 	for _, c := range s {
