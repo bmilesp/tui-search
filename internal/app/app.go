@@ -176,6 +176,14 @@ type Model struct {
 	undoStore map[string][]byte
 	hasUndo   bool
 
+	// preApplyQuery / preApplyReplacement snapshot the search bar's query + replacement
+	// captured at apply time, BEFORE the D-24 query/replace swap mutates them (D-25). On
+	// undo they are restored alongside the byte snapshot so the search re-runs against the
+	// ORIGINAL term with the original replacement, re-deriving the [old][new] diff (D-22) —
+	// reconstructing the exact pre-apply pending-replace view.
+	preApplyQuery       string
+	preApplyReplacement string
+
 	// restoreFn is the undo seam (defaults to replace.RestoreSnapshots). It rewrites
 	// each snapshot path's original bytes through the SAME atomic writeFn ApplyFile
 	// uses (renameio + WithExistingPermissions — RPL-07 carries to restore). Tests
@@ -493,6 +501,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// is read BEFORE clearing it. The OK==0 path (all skipped/errored) wrote nothing
 			// and falls through untouched — its query/replace fields, diff, and any prior undo
 			// are unchanged.
+			//
+			// D-25 (T-05-42): SNAPSHOT the pre-apply query + replacement BEFORE the swap below
+			// mutates them — the apply was fired via Ctrl+R, so Query() is still the original
+			// search term and Replacement() is still the applied replacement at this point.
+			// Captured alongside the byte snapshot (undoStore) so the three form one consistent
+			// undo image; undo restores all three (D-25).
+			m.preApplyQuery = m.searchbar.Query()
+			m.preApplyReplacement = m.searchbar.Replacement()
+
 			repl := m.searchbar.Replacement() // the applied replacement — captured before clearing
 			m.searchbar.SetQuery(repl)
 			m.searchbar.SetReplacement("")
@@ -508,6 +525,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusMsg = undoStatus(msg)
 		m.undoStore = nil
 		m.setHasUndo(false)
+		// D-25: restore the PRE-APPLY query + replacement (snapshotted in applyResultMsg
+		// before the D-24 swap) so the re-run searches for the ORIGINAL term and the replace
+		// field again holds the original replacement — letting reDeriveAfterRun (D-22) re-render
+		// the [old][new] diff. This single restore covers BOTH undo paths (bare `u` and Ctrl+Z),
+		// since both route through undoNow → this ReplaceDoneMsg (D-26). It MUST precede
+		// rerunSearch so the restored fields are in place when the re-run launches.
+		m.searchbar.SetQuery(m.preApplyQuery)
+		m.searchbar.SetReplacement(m.preApplyReplacement)
 		// D-25: the restored bytes re-match the original query, so re-run the search
 		// through the SAME launchSearch path Enter uses (rerunSearch is its (model,cmd)
 		// wrapper). launchSearch bumps searchEpoch + Reset()s the results; the already-

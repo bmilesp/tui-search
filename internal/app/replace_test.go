@@ -553,38 +553,117 @@ func TestUndoRerunsSearch(t *testing.T) {
 	}
 }
 
-// TestUndoEmptyReplacementStaysPlain verifies D-25/D-18: an undo whose replace field is
-// EMPTY at completion still re-runs the search (epoch bumps) but shows plain rows — no
-// delete-diff. The re-derive yields nil for an empty replacement.
-func TestUndoEmptyReplacementStaysPlain(t *testing.T) {
-	path := "/x/undo-empty.go"
+// TestUndoRestoresPreApplyFields verifies D-25 + T-05-42: a successful undo restores the
+// PRE-APPLY query ("bar") and replacement ("QUX") — overwriting the D-24 swap (query
+// "QUX", replace "") — then re-runs the search so the [old][new] diff re-derives via
+// reDeriveAfterRun (the replace field again holds the original replacement). The undo
+// also re-runs (epoch bump).
+func TestUndoRestoresPreApplyFields(t *testing.T) {
+	path := "/x/undo-fields.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}}) // query "bar"
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+
+	// Precondition: the D-24 swap happened (query ← replacement, replace cleared).
+	if q, r := d.m.searchbar.Query(), d.m.searchbar.Replacement(); q != "QUX" || r != "" {
+		t.Fatalf("precondition: apply must swap query/replace (D-24); Query()=%q Replacement()=%q", q, r)
+	}
+
+	epochBefore := d.m.searchEpoch
+	undoMsg := runCmd(d.m.undoNow())
+	if _, ok := undoMsg.(replace.ReplaceDoneMsg); !ok {
+		t.Fatalf("undoNow should emit a ReplaceDoneMsg; got %T", undoMsg)
+	}
+	d.step(undoMsg)
+
+	// D-25: undo restores the ORIGINAL query + replacement.
+	if got := d.m.searchbar.Query(); got != "bar" {
+		t.Fatalf("undo must restore the original search term: Query()=%q want %q (D-25)", got, "bar")
+	}
+	if got := d.m.searchbar.Replacement(); got != "QUX" {
+		t.Fatalf("undo must restore the original replacement: Replacement()=%q want %q (D-25)", got, "QUX")
+	}
+	if d.m.searchEpoch <= epochBefore {
+		t.Fatalf("undo must re-run the search (epoch bump): before=%d after=%d (D-25)", epochBefore, d.m.searchEpoch)
+	}
+
+	// The restored file re-matches; drive the search-complete + derive chain so the diff
+	// re-paints via reDeriveAfterRun (the replace field again holds "QUX").
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	reDerive := d.step(search.SummaryMsg{Epoch: d.m.searchEpoch, Matches: 1})
+	if dd, ok := runCmd(reDerive).(deriveDebounceMsg); ok {
+		offLoop := d.step(dd)
+		if bm, ok := runCmd(offLoop).(replace.ReplaceBatchMsg); ok {
+			d.step(bm)
+		}
+	}
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("the [old][new] diff must re-appear after undo restores the fields (D-25)")
+	}
+}
+
+// TestUndoViaCtrlZRestoresFields verifies D-25 + D-26: triggering undo via Ctrl+Z while a
+// text field is focused restores the pre-apply query + replacement IDENTICALLY to the bare
+// `u` path — proving the ONE field-restore in the ReplaceDoneMsg handler covers both undo
+// routes.
+func TestUndoViaCtrlZRestoresFields(t *testing.T) {
+	path := "/x/undo-ctrlz-fields.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}}) // query "bar"
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+	if q, r := d.m.searchbar.Query(), d.m.searchbar.Replacement(); q != "QUX" || r != "" {
+		t.Fatalf("precondition: apply must swap query/replace (D-24); Query()=%q Replacement()=%q", q, r)
+	}
+
+	// The real restoreFn would write to disk; stub it so the ReplaceDoneMsg flows without I/O.
+	d.m.restoreFn = func(undo map[string][]byte) replace.ReplaceDoneMsg {
+		return replace.ReplaceDoneMsg{OK: 1}
+	}
+
+	// Ctrl+Z from a focused text field fires the undo Cmd (D-26 focus-independence).
+	d.m.focus = FocusSearchBar
+	cmd := d.step(ctrlZ)
+	if cmd == nil {
+		t.Fatalf("Ctrl+Z from a focused field must fire the undo Cmd (D-26)")
+	}
+	undoMsg := runCmd(cmd)
+	if _, ok := undoMsg.(replace.ReplaceDoneMsg); !ok {
+		t.Fatalf("Ctrl+Z undo should emit a ReplaceDoneMsg; got %T", undoMsg)
+	}
+	d.step(undoMsg)
+
+	// D-25: the same field restore as the bare `u` path.
+	if got := d.m.searchbar.Query(); got != "bar" {
+		t.Fatalf("Ctrl+Z undo must restore the original query: Query()=%q want %q (D-25/D-26)", got, "bar")
+	}
+	if got := d.m.searchbar.Replacement(); got != "QUX" {
+		t.Fatalf("Ctrl+Z undo must restore the original replacement: Replacement()=%q want %q (D-25/D-26)", got, "QUX")
+	}
+}
+
+// TestUndoConsumesBatch verifies D-13 (unchanged regression): after a successful undo the
+// single-use batch is consumed — undoStore nil and hasUndo false.
+func TestUndoConsumesBatch(t *testing.T) {
+	path := "/x/undo-consume.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
 	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
 	d.m.searchbar.SetReplacement("QUX")
 	d.driveDerive(t)
 	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
-
-	epochBefore := d.m.searchEpoch
-	// Clear the replacement before the undo completes (D-18 path on re-run).
-	d.m.searchbar.SetReplacement("")
+	if !d.m.hasUndo {
+		t.Fatalf("precondition: undo should be armed after apply")
+	}
 
 	undoMsg := runCmd(d.m.undoNow())
 	d.step(undoMsg)
 
-	if d.m.searchEpoch <= epochBefore {
-		t.Fatalf("undo must still re-run the search even with an empty replacement; before=%d after=%d", epochBefore, d.m.searchEpoch)
-	}
-
-	// Re-seed under the fresh epoch and complete the search: an empty replacement must
-	// leave plain rows (reDeriveAfterRun returns nil).
-	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
-	d.m.searchbar.SetReplacement("")
-	reDerive := d.step(search.SummaryMsg{Epoch: d.m.searchEpoch, Matches: 1})
-	if reDerive != nil {
-		t.Fatalf("an empty replacement must not arm a diff-producing derive after undo re-run (D-18)")
-	}
-	if rowHasRepl(d.m.results) {
-		t.Fatalf("an empty replacement after undo must show plain rows (D-18)")
+	if d.m.undoStore != nil || d.m.hasUndo {
+		t.Fatalf("a successful undo must consume the single-use batch (D-13): undoStore=%v hasUndo=%v", d.m.undoStore != nil, d.m.hasUndo)
 	}
 }
 
