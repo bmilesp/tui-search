@@ -541,14 +541,12 @@ func TestCtrlZFullProgramKeepsQuery(t *testing.T) {
 	}
 }
 
-// TestPostApplyShowsAffectedPathsFullProgram (D-24 refined): drives a real apply
+// TestApplySwapsQueryAndReRunsFullProgram (D-24 amended): drives a real apply
 // end-to-end through the FULL teatest Program against an on-disk file, then asserts the
-// post-apply render. After Ctrl+R → Enter (confirm) writes the file, the results pane
-// must collapse to the affected FILE PATH ONLY: the rendered frame shows the post-apply
-// header ("replaced 1 file") and the file's name, and NO LONGER renders the original
-// matched-line context ("foo bar baz"). Selecting that path row then drives the preview
-// load so the user can inspect the replaced content, and the undo batch stays armed.
-func TestPostApplyShowsAffectedPathsFullProgram(t *testing.T) {
+// post-apply render. After Ctrl+R → Enter (confirm) writes the file, the QUERY field is
+// set to the replacement ("QUX") and the search re-runs showing the NEW text as plain
+// rows; the undo batch stays armed for D-25.
+func TestApplySwapsQueryAndReRunsFullProgram(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "target.go")
 	if err := os.WriteFile(file, []byte("foo bar baz\n"), 0o644); err != nil {
@@ -591,20 +589,12 @@ func TestPostApplyShowsAffectedPathsFullProgram(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	// Post-apply: the results collapse to the affected file path only — the header reads
-	// "replaced 1 file" and the stale matched-line context ("foo bar baz") is gone (the
-	// per-line diff rows are removed). The affected path itself is asserted on the final
-	// model below (a long absolute path is end-truncated in the narrow pane, so the
-	// rendered frame shows its leading component rather than the basename).
+	// Sync point (D-24 amended): after the apply the query field is swapped to the
+	// replacement and the search re-runs — wait until the rendered frame shows the new
+	// query "QUX" so the apply+swap has definitely completed before we snapshot the model.
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
-		return bytes.Contains(b, []byte("replaced 1 file")) &&
-			!bytes.Contains(b, []byte("foo bar baz"))
+		return bytes.Contains(b, []byte("QUX"))
 	}, teatest.WithDuration(2*time.Second))
-
-	// A successful apply now moves focus to the results pane (FIX 3) so the affected-path
-	// list is immediately navigable — no Tab needed. Enter selects the affected path row →
-	// drives the preview load.
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	tm.Send(tea.Quit())
 	fm := tm.FinalModel(t, teatest.WithFinalTimeout(2*time.Second)).(Model)
@@ -618,14 +608,14 @@ func TestPostApplyShowsAffectedPathsFullProgram(t *testing.T) {
 		t.Fatalf("apply must have written the replacement to disk; got %q", string(got))
 	}
 	if !fm.hasUndo || fm.undoStore == nil {
-		t.Fatalf("the undo batch must stay armed after the post-apply collapse (D-25/D-26)")
+		t.Fatalf("the undo batch must stay armed after the apply swap (D-25/D-26)")
 	}
-	if applied := fm.results.AppliedPaths(); len(applied) != 1 || applied[0] != file {
-		t.Fatalf("the results must hold the affected file path post-apply (D-24); got %v", applied)
+	// D-24 amended: the query was swapped to the replacement and the replace field cleared.
+	if q := fm.searchbar.Query(); q != "QUX" {
+		t.Fatalf("a successful apply must swap the query to the replacement; Query()=%q want %q (D-24)", q, "QUX")
 	}
-	// Selecting the path row drove selectAndLoad with that path (preview shows replaced content).
-	if !fm.hasSelected || fm.selected.Path != file {
-		t.Fatalf("selecting an affected path row must drive the preview load for that path (D-24); selected=%+v", fm.selected)
+	if r := fm.searchbar.Replacement(); r != "" {
+		t.Fatalf("a successful apply must clear the replace field; Replacement()=%q want \"\" (D-24)", r)
 	}
 }
 

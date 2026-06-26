@@ -405,9 +405,9 @@ func TestCtrlRNoWriteBeforeEnter(t *testing.T) {
 func (d *replaceDriver) driveApply(t *testing.T, done replace.ReplaceDoneMsg) {
 	t.Helper()
 	d.m.applyFn = func(files []replace.FileEdits) replace.ReplaceDoneMsg {
-		// Mirror the real ApplyBatch: a successful write reports the written paths so the
-		// D-24 post-apply collapse has its affected-file set. When the caller did not set
-		// Written explicitly, default it to every applied file's path (OK>0).
+		// Mirror the real ApplyBatch: a successful write reports the written paths. When the
+		// caller did not set Written explicitly, default it to every applied file's path
+		// (OK>0). D-24 amended no longer consumes Written, but a faithful spy still reports it.
 		if done.OK > 0 && len(done.Written) == 0 {
 			for _, fe := range files {
 				done.Written = append(done.Written, fe.Path)
@@ -430,139 +430,70 @@ func (d *replaceDriver) driveApply(t *testing.T, done replace.ReplaceDoneMsg) {
 	d.step(res)
 }
 
-// TestApplyCollapsesToPathsKeepsUndo verifies D-24 (refined) + T-05-30: a successful
-// apply (OK>0) COLLAPSES the results to the affected FILE PATHS ONLY — the per-line
-// [old][new] diff/context rows are gone (rowHasRepl false), the affected path is present
-// as a selectable summary row, latestEdits is cleared, and the undo batch
-// (undoStore/hasUndo) stays armed — losing the undo on apply is a regression.
-func TestApplyCollapsesToPathsKeepsUndo(t *testing.T) {
-	path := "/x/apply-clear.go"
+// TestApplySwapsQueryAndReRuns verifies D-24 (amended) + T-05-41: a successful apply
+// (OK>0) sets the QUERY field ← the applied replacement, clears the REPLACE field, and
+// RE-RUNS the search (searchEpoch bumps) so the results show the NEW text as plain rows
+// (HasDiff false — reDeriveAfterRun returns nil with an empty replacement). The undo
+// batch (undoStore/hasUndo) survives the swap — losing the undo on apply is a regression.
+func TestApplySwapsQueryAndReRuns(t *testing.T) {
+	path := "/x/apply-swap.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
-	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}}) // query "bar"
 	d.m.searchbar.SetReplacement("QUX")
 	d.driveDerive(t)
 	if !rowHasRepl(d.m.results) {
 		t.Fatalf("precondition: the inline diff should be painted before apply")
 	}
 
+	epochBefore := d.m.searchEpoch
 	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
 
-	if rowHasRepl(d.m.results) {
-		t.Fatalf("a successful apply must remove the per-line inline diff (D-24)")
+	if got := d.m.searchbar.Query(); got != "QUX" {
+		t.Fatalf("a successful apply must set the query to the applied replacement: Query()=%q want %q (D-24)", got, "QUX")
 	}
-	// The results must now hold the affected file path as a summary row — and ONLY that.
-	applied := d.m.results.AppliedPaths()
-	if len(applied) != 1 || applied[0] != path {
-		t.Fatalf("a successful apply must collapse to the affected file paths (D-24); got %v", applied)
+	if got := d.m.searchbar.Replacement(); got != "" {
+		t.Fatalf("a successful apply must clear the replace field: Replacement()=%q want \"\" (D-24)", got)
+	}
+	if d.m.searchEpoch <= epochBefore {
+		t.Fatalf("a successful apply must re-run the search (epoch bump): before=%d after=%d (D-24)", epochBefore, d.m.searchEpoch)
+	}
+	if d.m.results.HasDiff() {
+		t.Fatalf("after the query-swap re-run the results must show plain rows, not the diff (D-24/D-18)")
 	}
 	if d.m.latestEdits != nil {
 		t.Fatalf("a successful apply must clear latestEdits (D-24); got %+v", d.m.latestEdits)
 	}
+	// Regression guard (T-05-41): the swap must NOT touch the undo batch.
 	if !d.m.hasUndo {
-		t.Fatalf("a successful apply must keep the undo armed (regression guard T-05-30)")
+		t.Fatalf("a successful apply must keep the undo armed (regression guard T-05-41)")
 	}
 	if d.m.undoStore == nil {
-		t.Fatalf("a successful apply must keep undoStore non-nil (regression guard T-05-30)")
-	}
-
-	// Selecting the affected path row drives the existing preview-load seam: Enter on the
-	// results pane must emit a preview load Cmd for that path (D-24 inspect-the-replaced-file).
-	d.m.focus = FocusResults
-	loadCmd := d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if loadCmd == nil {
-		t.Fatalf("selecting an affected path row must emit a preview-load Cmd (D-24)")
-	}
-	if !d.m.hasSelected || d.m.selected.Path != path {
-		t.Fatalf("selecting a path row must drive selectAndLoad with that path (D-24); selected=%+v", d.m.selected)
+		t.Fatalf("a successful apply must keep undoStore non-nil (regression guard T-05-41)")
 	}
 }
 
-// TestPostApplyFocusMovesToResults is the FIX-3 root-cause guard: a successful apply is
-// triggered by Ctrl+R, which is most often pressed while the SEARCH BAR is focused. After
-// the post-apply collapse to the affected-paths list, focus must move to the RESULTS pane
-// so the arrow keys navigate the visible path list — leaving focus on the search bar drove
-// the searchbar sub-focus cycle instead, which the user read as "arrows flipped" in the
-// post-apply state.
-func TestPostApplyFocusMovesToResults(t *testing.T) {
-	path := "/x/focus-move.go"
-	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
-	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
-	d.m.searchbar.SetReplacement("QUX")
-	d.driveDerive(t)
-	// driveApply opens the confirm via Ctrl+R from FocusSearchBar and commits.
-	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
-
-	if !d.m.results.PostApply() {
-		t.Fatalf("precondition: a successful apply must enter the post-apply summary state")
-	}
-	if d.m.focus != FocusResults {
-		t.Fatalf("a successful apply must move focus to the results pane so arrows navigate the applied paths (FIX 3); focus=%v", d.m.focus)
-	}
-}
-
-// TestAppliedArrowKeysNotInverted is the FIX-3 regression guard: in the post-apply
-// summary state (stateApplied, the file-paths-only view from D-24) the arrow keys must
-// move the cursor in the NATURAL direction — DOWN advances toward LATER path rows and UP
-// retreats toward EARLIER ones, consistent with the normal results state. A regression
-// made arrows behave wrong only in stateApplied (focus stayed on the search bar so ↑/↓
-// drove the sub-focus cycle). The test drives the FULL app key path (handleKey →
-// FocusResults → MoveDown/MoveUp) over a multi-row applied summary and asserts the
-// selected path advances/retreats correctly (not flipped).
-func TestAppliedArrowKeysNotInverted(t *testing.T) {
-	d := newReplaceDriver(t, nil)
-	paths := []string{"/x/a.go", "/x/b.go", "/x/c.go"}
-	d.m.results.SetAppliedFiles(paths)
-	if !d.m.results.PostApply() {
-		t.Fatalf("precondition: SetAppliedFiles must enter the post-apply summary state")
-	}
-	d.m.focus = FocusResults
-
-	sel := func() string {
-		p, ok := d.m.results.SelectedPath()
-		if !ok {
-			t.Fatalf("the cursor must sit on an applied path row in stateApplied")
-		}
-		return p
-	}
-
-	// Cursor starts on the first row.
-	if got := sel(); got != paths[0] {
-		t.Fatalf("post-apply cursor must start on the first path; got %q", got)
-	}
-
-	// DOWN advances toward LATER rows (a → b → c) — never inverted.
-	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
-	if got := sel(); got != paths[1] {
-		t.Fatalf("DOWN must advance to the next (later) path; got %q want %q (arrows inverted?)", got, paths[1])
-	}
-	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
-	if got := sel(); got != paths[2] {
-		t.Fatalf("a second DOWN must advance to the last path; got %q want %q (arrows inverted?)", got, paths[2])
-	}
-
-	// UP retreats toward EARLIER rows (c → b → a) — never inverted.
-	d.step(tea.KeyPressMsg{Code: tea.KeyUp})
-	if got := sel(); got != paths[1] {
-		t.Fatalf("UP must retreat to the previous (earlier) path; got %q want %q (arrows inverted?)", got, paths[1])
-	}
-	d.step(tea.KeyPressMsg{Code: tea.KeyUp})
-	if got := sel(); got != paths[0] {
-		t.Fatalf("a second UP must retreat to the first path; got %q want %q (arrows inverted?)", got, paths[0])
-	}
-}
-
-// TestApplyNoWriteKeepsDiff verifies the OK==0 path: an apply that wrote nothing (all
-// skipped/errored) must NOT clear the diff and must NOT arm a new undo — the prior view
-// is unchanged.
-func TestApplyNoWriteKeepsDiff(t *testing.T) {
+// TestApplyNoWriteDoesNotSwap verifies the OK==0 path: an apply that wrote nothing (all
+// skipped/errored) must NOT swap the fields, NOT re-run, and NOT arm a new undo — the
+// prior view (query/replace/diff) is unchanged.
+func TestApplyNoWriteDoesNotSwap(t *testing.T) {
 	path := "/x/apply-noop.go"
 	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
-	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}}) // query "bar"
 	d.m.searchbar.SetReplacement("QUX")
 	d.driveDerive(t)
 
+	epochBefore := d.m.searchEpoch
 	d.driveApply(t, replace.ReplaceDoneMsg{OK: 0})
 
+	if got := d.m.searchbar.Query(); got != "bar" {
+		t.Fatalf("an apply that wrote nothing must NOT change the query: Query()=%q want %q (OK==0)", got, "bar")
+	}
+	if got := d.m.searchbar.Replacement(); got != "QUX" {
+		t.Fatalf("an apply that wrote nothing must NOT clear the replacement: Replacement()=%q want %q (OK==0)", got, "QUX")
+	}
+	if d.m.searchEpoch != epochBefore {
+		t.Fatalf("an apply that wrote nothing must NOT re-run the search: epoch %d→%d (OK==0)", epochBefore, d.m.searchEpoch)
+	}
 	if !rowHasRepl(d.m.results) {
 		t.Fatalf("an apply that wrote nothing must keep the diff (OK==0)")
 	}

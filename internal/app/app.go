@@ -480,30 +480,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.done.OK > 0 {
 			m.undoStore = msg.snapshot
 			m.setHasUndo(true)
-			// D-24 (refined): a successful write makes the replaced text no longer match
-			// the original query, so the per-line [old][new] diff/context is STALE — it
-			// would render the now-gone pre-replace lines. Instead of clearing to plain
-			// rows (which still showed those stale lines), COLLAPSE the results to the
-			// affected FILE PATHS ONLY: one selectable row per written file (msg.done.Written,
-			// the batch that was actually applied — NOT a re-run of the old query). Selecting
-			// a path row drives the existing preview-load seam so the user opens the file and
-			// sees the REPLACED content. This is a transient summary state: a new search
-			// (Reset) or undo (D-25 re-run) leaves it. Placed AFTER the undo store is assigned
-			// + armed above so the regression guard is STRUCTURAL (T-05-30): undoStore/hasUndo
-			// are never touched here, so the just-applied batch stays reversible. The OK==0
-			// path (all skipped/errored) wrote nothing and falls through untouched — its diff
-			// and any prior undo are unchanged.
-			m.results.SetAppliedFiles(msg.done.Written)
-			m.latestEdits = nil
-			// FIX 3 (post-apply arrow regression): the apply was triggered by Ctrl+R, which
-			// is focus-independent and is most often pressed while the SEARCH BAR is focused.
-			// After the collapse to the affected-paths list, leaving focus on the search bar
-			// meant the arrow keys drove the searchbar SUB-FOCUS cycle (query→replace→include
-			// →exclude→…, which wraps) instead of the visible applied-path list — read by the
-			// user as "arrows are flipped / do the wrong thing" in the post-apply view. Move
-			// focus to the RESULTS pane so ↑/↓ navigate the affected-path rows directly, in the
-			// natural direction (DOWN→later, UP→earlier), matching the normal results state.
-			m.focus = FocusResults
+			// D-24 (amended): a successful write makes the replaced text no longer match
+			// the original query, so the per-line [old][new] diff/context is STALE. Instead
+			// of collapsing to affected file paths, RE-POINT the search at the replaced text
+			// for verification: set the QUERY field ← the applied replacement, clear the
+			// REPLACE field, and RE-RUN the search through the SAME launchSearch path. The
+			// results then show the NEW text as plain matches (reDeriveAfterRun returns nil
+			// since the replacement is now empty — D-18), letting the user confirm where the
+			// replacements landed. The swap is placed AFTER undoStore/setHasUndo above so the
+			// regression guard is STRUCTURAL (T-05-41): the swap never touches
+			// undoStore/hasUndo, so the just-applied batch stays reversible. The replacement
+			// is read BEFORE clearing it. The OK==0 path (all skipped/errored) wrote nothing
+			// and falls through untouched — its query/replace fields, diff, and any prior undo
+			// are unchanged.
+			repl := m.searchbar.Replacement() // the applied replacement — captured before clearing
+			m.searchbar.SetQuery(repl)
+			m.searchbar.SetReplacement("")
+			m.latestEdits = nil // the old derive is stale
+			return m.rerunSearch()
 		}
 		return m, nil
 
@@ -706,14 +700,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// "Enter in the results triggers replace" behavior; the destructive apply now
 			// fires only through the Ctrl+R → confirm modal gate (handleKey, isCtrlChord).
 			//
-			// D-24: in the post-apply summary state the cursor sits on an affected-file
-			// PATH row (no match metadata). Selecting it drives the SAME preview-load seam
-			// with a path-only synthetic match (line 1, no submatch) so the user opens the
-			// just-written file and sees the REPLACED content. Checked BEFORE SelectedMatch
-			// because applied rows are not match rows.
-			if path, ok := m.results.SelectedPath(); ok {
-				return m.selectAndLoad(search.Match{Path: path, LineNumber: 1})
-			}
 			// Open the selected result: set selection + emit the load Cmd off the
 			// Update loop (SC-4). The center-on-match seam scrolls the preview to the
 			// matched line. Other nav keys above fall through to `return m,nil` and emit

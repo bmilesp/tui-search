@@ -26,16 +26,14 @@ const (
 	stateNoResults                         // a finished run with zero matches
 	stateErrored                           // rg exit 2 — stderr first line inline
 	stateEmptyWorkspace                    // no folders in the workspace — add-a-folder prompt (D-04)
-	stateApplied                           // post-apply summary: affected file paths only (D-24)
 )
 
 // rowKind discriminates a flattened tree row.
 type rowKind int
 
 const (
-	rowFile    rowKind = iota // a file-group header
-	rowMatch                  // a single match line under a header
-	rowApplied                // a post-apply affected-file path row (D-24)
+	rowFile  rowKind = iota // a file-group header
+	rowMatch                // a single match line under a header
 )
 
 // Row is one entry in the flattened results tree (RESEARCH Pattern 4): either a
@@ -256,10 +254,6 @@ func (r Results) visibleRows() []int {
 			if !collapsed {
 				out = append(out, i)
 			}
-		case rowApplied:
-			// Post-apply path rows (D-24) are always visible — there is no collapse in
-			// the summary state.
-			out = append(out, i)
 		}
 	}
 	return out
@@ -510,69 +504,6 @@ func (r Results) MatchPaths() []string {
 	return out
 }
 
-// SetAppliedFiles collapses the results to the POST-APPLY summary state (D-24
-// refined): after a successful replace the per-line match/diff/context rows are
-// removed entirely (they would render the now-STALE pre-replace lines, which no
-// longer match the original query) and replaced with ONE selectable path row per
-// affected file, in the given order. The pane moves to stateApplied so the header
-// reads "replaced N files — select to preview" instead of the live match count.
-// The cursor/scroll reset to the top so the first affected file is focused. Passing
-// an empty/nil slice is a defensive no-op (nothing was written → leave the prior
-// view), since the app only calls this on a successful write (OK>0).
-func (r *Results) SetAppliedFiles(paths []string) {
-	if len(paths) == 0 {
-		return
-	}
-	rows := make([]Row, 0, len(paths))
-	for _, p := range paths {
-		rows = append(rows, Row{kind: rowApplied, path: p})
-	}
-	r.rows = rows
-	r.cursor = 0
-	r.scrollOffset = 0
-	r.matchCount = 0
-	r.files = len(paths)
-	r.state = stateApplied
-	r.clampCursor()
-}
-
-// PostApply reports whether the results pane is in the post-apply summary state
-// (D-24): the affected-file path rows are showing and Enter selects a path to preview
-// rather than firing the replace-all CTA. The app reads this to suppress the Enter→
-// confirm route while the just-applied summary is up (the inline diff is gone, so there
-// is nothing to re-confirm until a new search/derive runs).
-func (r Results) PostApply() bool { return r.state == stateApplied }
-
-// AppliedPaths returns the affected file paths held in the post-apply summary state
-// (D-24), in row order. It is empty outside stateApplied. Used by the app/tests to
-// assert the post-apply collapse.
-func (r Results) AppliedPaths() []string {
-	out := make([]string, 0, len(r.rows))
-	for _, row := range r.rows {
-		if row.kind == rowApplied {
-			out = append(out, row.path)
-		}
-	}
-	return out
-}
-
-// SelectedPath returns the affected file path under the cursor in the post-apply
-// summary state (D-24): when the cursor sits on a path row it returns that path so
-// the app can drive the preview-load seam (selectAndLoad) to show the REPLACED
-// content. It returns ok=false outside stateApplied or when the cursor is off a
-// path row.
-func (r Results) SelectedPath() (string, bool) {
-	vis := r.visibleRows()
-	if r.cursor < 0 || r.cursor >= len(vis) {
-		return "", false
-	}
-	row := r.rows[vis[r.cursor]]
-	if row.kind != rowApplied {
-		return "", false
-	}
-	return row.path, true
-}
-
 // SelectedMatch returns the match under the cursor, if the cursor is on a match
 // row (Enter-select). It returns ok=false when the cursor is on a file header.
 func (r Results) SelectedMatch() (search.Match, bool) {
@@ -630,7 +561,7 @@ func (r Results) View(focused bool) string {
 		body = r.renderError()
 	case stateNoResults:
 		body = r.renderNoResults()
-	default: // stateInFlight / stateResults / stateApplied
+	default: // stateInFlight / stateResults
 		body = r.renderList()
 	}
 	return style.Render(body)
@@ -681,17 +612,6 @@ func (r Results) renderList() string {
 // renderHeader renders the live count header, singularizing at 1, with the
 // spinner frame appended while in-flight (P2-D02/D08).
 func (r Results) renderHeader() string {
-	// Post-apply summary header (D-24): the per-line diff is gone; show how many files
-	// were replaced and how to inspect/undo. No spinner/match count in this state.
-	if r.state == stateApplied {
-		fileWord := "files"
-		if r.files == 1 {
-			fileWord = "file"
-		}
-		copyLine := fmt.Sprintf("replaced %d %s — select to preview · u/ctrl+z to undo", r.files, fileWord)
-		return r.styles.CountHeader.Bold(true).Render(copyLine)
-	}
-
 	matchWord := "matches"
 	if r.matches == 1 {
 		matchWord = "match"
@@ -749,23 +669,6 @@ func (r Results) renderBody(bodyHeight int) string {
 // renderRow renders one flattened row: a file header (with a collapse caret) or
 // a 2-col-indented, highlighted match line (P2-D04/D05/D07).
 func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
-	// Post-apply path row (D-24): a single selectable line per affected file, no
-	// gutter/diff/context. The selected row carries the lavender SelectedRow accent so
-	// cursor position reads; others use the FileHeader band so the affected-files list
-	// scans like a compact file index. Both are themed (no raw color, SC-5).
-	if row.kind == rowApplied {
-		style := r.styles.FileHeader
-		if selected {
-			style = r.styles.SelectedRow
-		}
-		text := row.path
-		if bodyWidth > 0 {
-			text = truncateCells(text, bodyWidth)
-			style = style.Width(bodyWidth)
-		}
-		return style.Render(text)
-	}
-
 	if row.kind == rowFile {
 		caret := "▾ "
 		if row.collapsed {
