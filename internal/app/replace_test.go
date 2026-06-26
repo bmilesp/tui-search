@@ -470,6 +470,92 @@ func TestApplyNoWriteKeepsDiff(t *testing.T) {
 	}
 }
 
+// TestUndoRerunsSearch verifies D-25 + T-05-31: a successful undo (restore
+// ReplaceDoneMsg) re-runs the search via the SAME launchSearch path Enter uses (the
+// searchEpoch bumps) and consumes the single-use undo batch; once a fresh SummaryMsg +
+// derive run through, the [old][new] diff re-renders (the replace field still holds
+// text) — back to the pre-apply pending-replace view.
+func TestUndoRerunsSearch(t *testing.T) {
+	path := "/x/undo-rerun.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+	if rowHasRepl(d.m.results) {
+		t.Fatalf("precondition: apply should have cleared the diff (D-24)")
+	}
+	if !d.m.hasUndo {
+		t.Fatalf("precondition: undo should be armed after apply")
+	}
+
+	epochBefore := d.m.searchEpoch
+
+	// Trigger undo: run undoNow to its restore ReplaceDoneMsg and deliver it.
+	undoMsg := runCmd(d.m.undoNow())
+	if _, ok := undoMsg.(replace.ReplaceDoneMsg); !ok {
+		t.Fatalf("undoNow should emit a ReplaceDoneMsg; got %T", undoMsg)
+	}
+	d.step(undoMsg)
+
+	if d.m.searchEpoch <= epochBefore {
+		t.Fatalf("a successful undo must re-run the search (epoch bump); before=%d after=%d", epochBefore, d.m.searchEpoch)
+	}
+	if d.m.undoStore != nil || d.m.hasUndo {
+		t.Fatalf("a successful undo must consume the single-use batch (D-13)")
+	}
+
+	// The restored file re-matches; re-seed it under the fresh epoch and drive the
+	// search-complete + derive chain so the diff re-paints via reDeriveAfterRun (D-22).
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	reDerive := d.step(search.SummaryMsg{Epoch: d.m.searchEpoch, Matches: 1})
+	if dd, ok := runCmd(reDerive).(deriveDebounceMsg); ok {
+		offLoop := d.step(dd)
+		if bm, ok := runCmd(offLoop).(replace.ReplaceBatchMsg); ok {
+			d.step(bm)
+		}
+	}
+	if !rowHasRepl(d.m.results) {
+		t.Fatalf("the diff must re-render after undo re-runs the search (D-25)")
+	}
+}
+
+// TestUndoEmptyReplacementStaysPlain verifies D-25/D-18: an undo whose replace field is
+// EMPTY at completion still re-runs the search (epoch bumps) but shows plain rows — no
+// delete-diff. The re-derive yields nil for an empty replacement.
+func TestUndoEmptyReplacementStaysPlain(t *testing.T) {
+	path := "/x/undo-empty.go"
+	d := newReplaceDriver(t, map[string][]byte{path: []byte("foo bar baz\n")})
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("QUX")
+	d.driveDerive(t)
+	d.driveApply(t, replace.ReplaceDoneMsg{OK: 1})
+
+	epochBefore := d.m.searchEpoch
+	// Clear the replacement before the undo completes (D-18 path on re-run).
+	d.m.searchbar.SetReplacement("")
+
+	undoMsg := runCmd(d.m.undoNow())
+	d.step(undoMsg)
+
+	if d.m.searchEpoch <= epochBefore {
+		t.Fatalf("undo must still re-run the search even with an empty replacement; before=%d after=%d", epochBefore, d.m.searchEpoch)
+	}
+
+	// Re-seed under the fresh epoch and complete the search: an empty replacement must
+	// leave plain rows (reDeriveAfterRun returns nil).
+	d.seedMatch(path, "foo bar baz", []search.ByteRange{{Start: 4, End: 7}})
+	d.m.searchbar.SetReplacement("")
+	reDerive := d.step(search.SummaryMsg{Epoch: d.m.searchEpoch, Matches: 1})
+	if reDerive != nil {
+		t.Fatalf("an empty replacement must not arm a diff-producing derive after undo re-run (D-18)")
+	}
+	if rowHasRepl(d.m.results) {
+		t.Fatalf("an empty replacement after undo must show plain rows (D-18)")
+	}
+}
+
 // rowHasRepl reports whether any match row in the results pane carries diff data.
 func rowHasRepl(r panes.Results) bool {
 	return r.HasDiff()
