@@ -33,6 +33,14 @@ const (
 	replaceRowHeight = 2 // the replace label + textinput
 )
 
+// resultsBodyTopY is the frame Y of the FIRST body row of the results pane (D-16
+// AMENDED — click-to-select). The search-bar band occupies rows
+// [0, searchBarHeight); the results box's top border is the next row
+// (searchBarHeight), the count header the row after (searchBarHeight+1), so the
+// first virtualized body row sits at searchBarHeight+2. A results-zone click's
+// body-row offset is e.Y - resultsBodyTopY (clamped at 0 for the border/header).
+const resultsBodyTopY = searchBarHeight + 2
+
 // paneAt is the PURE mouse hit-test (D-16 / T-05-11): it maps a zero-based cell
 // coordinate (x,y) onto the 3-pane layout using the SAME computeLayout geometry the
 // render uses, so a click can never focus a pane the user did not visibly click.
@@ -96,7 +104,27 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = FocusSearchBar
 			return m, nil
 		case zoneResults:
+			// D-16 AMENDED: a click in the results band SELECTS the clicked row in
+			// addition to focusing the pane. Map the click's frame-Y to a 0-based body-row
+			// offset: the search-bar band (searchBarHeight rows) sits on top, then the
+			// results box top border (1 row) and the count header (1 row) precede the body
+			// (resultsBodyTopY). SelectBodyRow resolves that offset against the current
+			// scroll start and clamps to the visible range, so a click on the border/header
+			// (negative offset → 0) selects the top row and a click below the last row
+			// clamps to the last row — never an invalid index.
+			bodyRow := e.Y - resultsBodyTopY
+			if bodyRow < 0 {
+				bodyRow = 0
+			}
+			m.results.SelectBodyRow(bodyRow)
 			m.focus = FocusResults
+			// Selecting a MATCH row drives the preview through the SAME selectAndLoad seam
+			// keyboard navigation uses (so the preview follows the click, incl. the D-30
+			// replaced-preview when a replacement is active). A header row has no match —
+			// SelectedMatch reports false — so it focuses + selects without a preview load.
+			if sel, ok := m.results.SelectedMatch(); ok {
+				return m.selectAndLoad(sel)
+			}
 			return m, nil
 		case zonePreview:
 			m.focus = FocusPreview

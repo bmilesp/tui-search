@@ -313,6 +313,44 @@ func (r *Results) PageUp() {
 	r.clampCursor()
 }
 
+// SelectBodyRow moves the cursor to the row currently rendered at bodyRowOffset
+// (0-based) from the TOP of the results body viewport (D-16 AMENDED — mouse click
+// selects the clicked row). It resolves the offset against the SAME effective
+// scroll start renderBody paints from — visibleStart() — so the click maps to
+// exactly the row under the cursor on screen, including a non-zero scroll offset.
+// The resulting visible index is clamped to the valid range by SelectVisibleRow,
+// so a click below the last row clamps to the last row and never panics.
+func (r *Results) SelectBodyRow(bodyRowOffset int) {
+	r.SelectVisibleRow(r.visibleStart() + bodyRowOffset)
+}
+
+// visibleStart returns the index (into the visible projection) of the FIRST row
+// renderBody actually paints. It reproduces renderBody's start clamp — pinning the
+// start so the last row never scrolls past the viewport bottom — so a mouse hit-test
+// resolves against the same top row the user sees, not a stale scrollOffset.
+func (r Results) visibleStart() int {
+	vis := r.visibleRows()
+	_, body, _ := computeResultsLayout(r.height, r.truncated)
+	start := r.scrollOffset
+	if maxStart := len(vis) - body; start > maxStart {
+		start = maxStart
+	}
+	if start < 0 {
+		start = 0
+	}
+	return start
+}
+
+// SelectVisibleRow moves the cursor to the i-th row of the VISIBLE projection
+// (D-16 AMENDED — mouse click selects the clicked row). i is an index into
+// visibleRows() (collapsed groups already hidden), NOT the raw rows slice, so a
+// click maps to exactly the row rendered at that screen position. The index is
+// clamped to [0, len(visible)-1] by clampCursor, so an out-of-range value (e.g. a
+// click in the empty area below the last row) selects the last row rather than an
+// invalid index — it never panics. clampCursor also re-syncs scrollOffset so the
+// newly-selected row stays inside the body viewport, mirroring keyboard navigation.
+func (r *Results) SelectVisibleRow(i int) { r.cursor = i; r.clampCursor() }
+
 // Home jumps the cursor to the first visible row.
 func (r *Results) Home() { r.cursor = 0; r.clampCursor() }
 
