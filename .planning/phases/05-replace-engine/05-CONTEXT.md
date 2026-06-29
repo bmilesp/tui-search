@@ -195,6 +195,11 @@ preservation).
   D-11's "no confirmation" for this modal, since deletes are now explicit). Mouse:
   clicking a row selects it. Re-planned in plan **05-13**. (This supersedes the
   separate always-focused add input from the prior D-20 fix.)
+  **AMENDED (verification feedback 2026-06-28):** inside the folders modal, **`Tab`
+  is NOT used for list navigation** — the **arrow keys** move the selection through
+  the rows. On the "+ add new folder" row, **`Tab` accepts the directory autocomplete
+  suggestion** (the textinput's built-in completion), so it must reach the add input,
+  not move the selection. Remove Tab from the modal's row-cycling. Fixed in plan **05-13**.
 - **D-21:** **Per-project-folder search scope.** Add a **folder selector in the
   search pane** so the user can **search one workspace folder at a time** (isolating
   searches per project folder) — with an **"All folders"** option to keep the
