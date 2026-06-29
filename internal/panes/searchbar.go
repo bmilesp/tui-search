@@ -497,13 +497,22 @@ func (b SearchBar) toggleBarView() string {
 	)
 }
 
+// caseLockMarker is the locked-case indicator appended after "Aa" while caseLocked
+// (D-32). It is a SINGLE-CELL ASCII glyph, deliberately NOT an emoji: a wide/emoji
+// rune (🔒 measures 2 cells to lipgloss but often renders as 1 in a real terminal)
+// makes lipgloss pad the toggle row for a width the terminal does not honor, shifting
+// the right pane border one cell early and printing "random chars" (the user-observed
+// bug). An ASCII "*" measures exactly one cell everywhere, so lipgloss's pad math and
+// the terminal agree and the border stays aligned (TestToggleBarMarkerSingleCell).
+const caseLockMarker = "*"
+
 // caseCell renders the case ("Aa") toggle cell (D-32): while caseLocked it is forced ON
-// (ActiveToggle) with a faint lock marker so it reads as auto case-sensitive regardless
-// of the user toggle; otherwise it falls back to the normal on/off toggleCell render.
-// Color comes ONLY from the injected styles (SC-5).
+// (ActiveToggle) with a faint single-cell lock marker so it reads as auto case-sensitive
+// regardless of the user toggle; otherwise it falls back to the normal on/off toggleCell
+// render. Color comes ONLY from the injected styles (SC-5).
 func (b SearchBar) caseCell() string {
 	if b.caseLocked {
-		return b.styles.ActiveToggle.Render("Aa") + b.styles.Banner.Render("🔒")
+		return b.styles.ActiveToggle.Render("Aa") + b.styles.Banner.Render(caseLockMarker)
 	}
 	return b.toggleCell("Aa", b.caseSensitive)
 }
