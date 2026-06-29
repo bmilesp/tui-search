@@ -22,8 +22,10 @@ const modalMaxWidth = 72
 // for D-20 (verification feedback 2026-06-28) into a single SELECTABLE LIST: one
 // row per workspace folder PLUS a final "+ add new folder" row. The cursor ranges
 // over [0, len(folders)] — index len(folders) is the add row (AddRowSelected()).
-// Arrows/Tab move the selection through ALL rows (folders + add row, wrapping).
-// While the add row is selected the path textinput is Focus()ed and captures
+// The ARROW KEYS move the selection through ALL rows (folders + add row, wrapping);
+// Tab is NOT a navigation key — on the add row it completes the add-row directory
+// suggestion (D-20 AMENDED 2026-06-28). While the add row is selected the path
+// textinput is Focus()ed and captures
 // printable keys (with directory suggestions, D-02); on a folder row the input is
 // Blur()ed and captures NOTHING. A folder-row delete is now EXPLICIT: BeginDelete
 // arms a pending y/n confirm and RemoveSelected fires ONLY on ConfirmDelete —
@@ -45,8 +47,10 @@ type FoldersModal struct {
 }
 
 // NewFoldersModal builds the modal from the injected Styles. The add-folder
-// input enables the built-in textinput completer (ShowSuggestions) so Tab
-// accepts/cycles directory candidates (D-02 — no external completer dep). The add
+// input enables the built-in textinput completer (ShowSuggestions) so that, on the
+// add row, Tab ACCEPTS the matched directory candidate (D-02 — no external completer
+// dep; Tab reaches the input because it is not a modal navigation key, D-20 AMENDED
+// 2026-06-28). The add
 // input starts Blurred: on open the cursor sits on the first folder row (or the add
 // row when the list is empty), and syncAddFocus drives the focus from the selection.
 func NewFoldersModal(s theme.Styles) FoldersModal {
@@ -372,7 +376,7 @@ func (m FoldersModal) View() string {
 	case m.pendingDelete:
 		rows = append(rows, m.styles.Banner.Render("y to delete · n/esc to cancel"))
 	case m.AddRowSelected():
-		rows = append(rows, m.styles.Banner.Render("type a path · enter to add · ↑/↓ select"))
+		rows = append(rows, m.styles.Banner.Render("type a path · tab complete · enter to add · ↑/↓ select"))
 		rows = append(rows, m.styles.Banner.Render("esc to close"))
 	default:
 		rows = append(rows, m.styles.Banner.Render("del/d remove · ↑/↓ select · esc to close"))

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,6 +40,8 @@ func namedKey(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "up":
 		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
 	case "esc":
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "enter":
@@ -73,6 +77,72 @@ func TestFolderRowDeleteConfirmRemoves(t *testing.T) {
 	// Scope reseeded + re-clamped — the options shrank by one.
 	if got := len(m.searchbar.ScopeFoldersForTest()); got != beforeScope-1 {
 		t.Fatalf("scope must reseed after remove: options %d→%d (want shrink by 1)", beforeScope, got)
+	}
+}
+
+// TestModalTabDoesNotMoveSelection (D-20 AMENDED 2026-06-28): inside the folders
+// modal, Tab is NO LONGER a row-navigation key — only the arrow keys move the
+// selection. Tab on a folder row leaves the cursor where it is (it does not advance
+// to the next folder the way `down` does). This is scoped to the MODAL only and must
+// not affect the global Tab sub-focus model (D-31).
+func TestModalTabDoesNotMoveSelection(t *testing.T) {
+	m := foldersModalDriver(t, t.TempDir())
+	// Cursor on folder 0 on open.
+	if got := m.foldersModal.SelectedIndexForTest(); got != 0 {
+		t.Fatalf("setup: expected cursor on folder 0, got %d", got)
+	}
+
+	m = stepKey(m, namedKey("tab"))
+	if got := m.foldersModal.SelectedIndexForTest(); got != 0 {
+		t.Fatalf("Tab must NOT move the modal selection (arrows only); cursor 0→%d (D-20 AMENDED)", got)
+	}
+	if m.foldersModal.AddRowSelected() {
+		t.Fatalf("Tab on folder 0 must not jump to the add row")
+	}
+
+	// Arrows still move it.
+	m = stepKey(m, namedKey("down"))
+	if got := m.foldersModal.SelectedIndexForTest(); got != 1 {
+		t.Fatalf("arrow down must move selection 0→1; got %d", got)
+	}
+}
+
+// TestModalTabAcceptsSuggestionOnAddRow (D-20 AMENDED 2026-06-28): with the add row
+// selected, Tab must REACH the add input so the built-in directory-suggestion
+// completion accepts the candidate path — and it must NOT move the selection off the
+// add row.
+func TestModalTabAcceptsSuggestionOnAddRow(t *testing.T) {
+	parent := t.TempDir()
+	child := filepath.Join(parent, "alphabet")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatalf("seed dir: %v", err)
+	}
+	m := foldersModalDriver(t, parent)
+
+	// Navigate to the add row (folder0 → folder1 → add row).
+	m = stepKey(m, namedKey("down"))
+	m = stepKey(m, namedKey("down"))
+	if !m.foldersModal.AddRowSelected() {
+		t.Fatalf("two downs should select the add row")
+	}
+
+	// Type a prefix of the child path so a suggestion matches.
+	prefix := filepath.Join(parent, "alph")
+	for _, r := range prefix {
+		m = stepKey(m, keyPress(r))
+	}
+	if got := m.foldersModal.AddInputValue(); got != prefix {
+		t.Fatalf("setup: add input = %q, want %q", got, prefix)
+	}
+
+	// Tab accepts the suggestion — the value grows to the full candidate path — and
+	// the cursor stays on the add row (Tab no longer cycles the list).
+	m = stepKey(m, namedKey("tab"))
+	if got := m.foldersModal.AddInputValue(); got != child {
+		t.Fatalf("Tab on the add row must accept the suggestion: got %q, want %q (D-20 AMENDED)", got, child)
+	}
+	if !m.foldersModal.AddRowSelected() {
+		t.Fatalf("Tab on the add row must NOT move the selection off the add row (D-20 AMENDED)")
 	}
 }
 

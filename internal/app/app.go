@@ -1063,13 +1063,18 @@ func isCtrlChord(msg tea.KeyPressMsg, code rune) bool {
 //     confirms (confirmDeleteFolder reseeds + saves), `n` cancels, esc cancels (and
 //     KEEPS the modal open), and EVERY other key is swallowed — the confirm is modal.
 //   - esc with no pending confirm closes the modal.
-//   - up/down/tab move the selection through the N+1 rows (wrapping).
+//   - The ARROW KEYS (up/down) are the ONLY way to move the selection through the
+//     N+1 rows (wrapping) — Tab is NOT a navigation key inside the modal (D-20
+//     AMENDED 2026-06-28). This is scoped to the modal and never touches the global
+//     Tab/Shift+Tab sub-focus model (D-31).
 //   - When AddRowSelected(): Enter calls AddCurrent (reseed paths + scope + save on
-//     success), and every OTHER key forwards to the add input as LITERAL path text
-//     (so `d`/`x` type a character, never a command — the delete can never fire
+//     success); Tab forwards to the add input so the textinput's built-in
+//     ShowSuggestions completion ACCEPTS the directory autocomplete suggestion
+//     (D-20 AMENDED); and every OTHER key forwards to the add input as LITERAL path
+//     text (so `d`/`x` type a character, never a command — the delete can never fire
 //     mid-type, the D-15 focus rule, T-05-13-DEL).
 //   - On a FOLDER row: `delete` or `d` calls BeginDelete (start the y/n confirm);
-//     other keys are inert (a folder row captures no printable text).
+//     other keys (including Tab) are inert (a folder row captures no printable text).
 //
 // This OVERRIDES Phase 4 D-11's no-confirmation remove for THIS modal — deletes are
 // now explicit (BeginDelete → confirmDeleteFolder). Folder add/confirmed-remove
@@ -1094,8 +1099,11 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		return m, nil
 
-	// Tab/down advance the selection; up reverses — through ALL N+1 rows (D-20).
-	case msg.String() == "tab" || msg.String() == "down":
+	// Arrow keys are the ONLY way to move the row selection (D-20 AMENDED 2026-06-28):
+	// down advances, up reverses — through ALL N+1 rows (wrapping). Tab is deliberately
+	// NOT a navigation key here so it can reach the add input's built-in directory
+	// suggestion-completion on the add row (handled below); on a folder row it is inert.
+	case msg.String() == "down":
 		m.foldersModal.MoveDown()
 		return m, nil
 	case msg.String() == "up":
