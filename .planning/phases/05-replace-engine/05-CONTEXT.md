@@ -187,6 +187,14 @@ preservation).
   folder**; while the **path input** holds focus, those keys type literally. **Tab**
   (and arrows for list nav) move focus between the input and the list. Applies the
   D-15 rule inside the modal.
+  **REDESIGNED (verification feedback 2026-06-28):** the folders modal becomes a single
+  **selectable list**: one row per workspace folder PLUS a final **"+ add new folder"**
+  line item. Arrows/Tab move the selection through the rows (including the add row); the
+  add row activates the path text input to add a folder. On a folder row, **`del`
+  removes it AFTER a confirmation prompt** (Y/N or a small confirm — overrides Phase 4
+  D-11's "no confirmation" for this modal, since deletes are now explicit). Mouse:
+  clicking a row selects it. Re-planned in plan **05-13**. (This supersedes the
+  separate always-focused add input from the prior D-20 fix.)
 - **D-21:** **Per-project-folder search scope.** Add a **folder selector in the
   search pane** so the user can **search one workspace folder at a time** (isolating
   searches per project folder) — with an **"All folders"** option to keep the
@@ -305,6 +313,24 @@ preservation).
   / open preview (results), `[`/`]` resize split, `space` cycle scope/toggles, Tab
   focus, etc. Remove stale/ambiguous hints (e.g. the old `f`, the "enter search" hint
   that no longer covers results-Enter=preview).
+
+### Case-Sensitivity & Open-in-System-App (folded in via verification feedback 2026-06-28)
+> Planned as plan **05-13**.
+- **D-32:** **Replace forces case-sensitive matching; search-only may be
+  case-insensitive.** When the **replace field is EMPTY** (search-only) the case toggle
+  is free — default **case-insensitive** (`-i`), user may toggle to sensitive. The
+  moment a **non-empty replacement** is typed, matching is **forced case-sensitive**
+  (`-s`) so the replace targets exact case and never does a lossy case-folding replace.
+  The UI reflects this: while replacing, the case toggle shows as **locked / auto
+  case-sensitive** (and reverts to user control when the replacement is cleared).
+  Implementation: `BuildArgs`/the search invocation forces `-s` when `Replacement() !=
+  ""`, regardless of the toggle; re-run the search on the empty↔non-empty replace
+  transition so the match set reflects the case mode.
+- **D-33:** **`Ctrl+O` opens the selected file in the default system app.** Opens the
+  currently-selected results row's file via the OS opener (`xdg-open` on Linux, `open`
+  on macOS, `start` on Windows) as a detached process — focus-independent (Ctrl-combo,
+  isCtrlChord-robust per D-23). It does not block the TUI and never modifies the file.
+  Add `ctrl+o open` to the help bar.
 
 ### Claude's Discretion (folded-in scope)
 - Exact Tab focus-cycle order and the focused-pane visual indicator (themed border/
