@@ -151,6 +151,11 @@ preservation).
   2026-06-26 — preview wheel scroll added) in addition to arrow keys. Uses Bubble Tea
   v2 native mouse events (per CLAUDE.md; bubblezone only if native hit-testing is
   insufficient).
+  **AMENDED (verification feedback 2026-06-28):** **clicking a row in the results pane
+  SELECTS that row** — it moves the results cursor to the clicked file-group/match line
+  (mapping the click's Y within the pane to the visible-row index + scroll offset),
+  in addition to focusing the results pane. Selecting a match row drives the preview
+  (the existing selectAndLoad seam) just as keyboard navigation does. Fixed in plan **05-13**.
 - **D-17:** **Single-line results rows.** Each result/diff row renders on **one
   line**: a **line number**, then the context, with **overflow truncated by an
   ellipsis (…) — no wrapping**. This applies to both plain search rows and the
