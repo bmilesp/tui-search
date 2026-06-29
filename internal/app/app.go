@@ -615,17 +615,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handleKey routes a keypress by focus: when the search bar is focused, Enter
 // submits and every other key is forwarded to the query field (so `q` is
 // literal — P2-D19); when the results pane is focused, nav keys drive the
-// results model. Ctrl+C always quits; `q` quits only outside a focused field.
+// results model. Ctrl+C is the SOLE quit (D-28 amended); a bare `q` never quits.
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Quit FLUSHES the pending debounced save before exit so a half-typed query
-	// survives an immediate quit (D-10 / Pitfall 3 / OQ-2 / T-04-11). BOTH quit
-	// keys route through the same flush (WR-01): ctrl+c is the unconditional quit
-	// even inside a text field (P2-D19) and even while the modal is open, while
-	// the bare `q` quits only outside a focused text field (so it stays literal
-	// while typing a query). The flush runs the write synchronously and surfaces a
-	// failure to stderr rather than via a status message that tea.Quit would tear
-	// down before rendering (WR-02). This must stay the very first branch.
-	if msg.String() == "ctrl+c" || (key.Matches(msg, m.keys.Quit) && !inTextField(m.focus)) {
+	// survives an immediate quit (D-10 / Pitfall 3 / OQ-2 / T-04-11). Ctrl+C is the
+	// SOLE quit (D-28 amended 2026-06-29): the bare `q` quit binding is REMOVED, so
+	// `q` types literally in inputs and is inert as a global hotkey. Ctrl+C remains
+	// the unconditional quit from ANYWHERE — even inside a text field and even while
+	// a modal is open — and it MUST still run the flush (the flush-on-quit seam is
+	// NOT lost with the `q` removal: ctrl+c keeps tea.Sequence(quitFlush, tea.Quit)).
+	// It is matched via isCtrlChord (the Text-resilient Code+ModCtrl matcher, same
+	// robustness as the D-23 ctrl chords) so a terminal that puts the base letter in
+	// the event Text still routes the quit; m.keys.Quit (now "ctrl+c" only) stays the
+	// single source of truth for the chord identity + the help-bar copy. The flush
+	// runs the write synchronously and surfaces a failure to stderr rather than via a
+	// status message that tea.Quit would tear down before rendering (WR-02). This must
+	// stay the very first branch.
+	if isCtrlChord(msg, 'c') {
 		return m, tea.Sequence(m.quitFlush(), tea.Quit)
 	}
 
@@ -794,14 +800,15 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.selectAndLoad(sel)
 			}
 			return m, nil
-			// Quit (`q` outside a text field) is handled by the flush branch at the
-			// top of handleKey (WR-01) — no bare tea.Quit here, or it would skip the
-			// pending-save flush.
+			// Quit is Ctrl+C only (D-28 amended), handled by the flush branch at the
+			// top of handleKey — no bare tea.Quit here, or it would skip the
+			// pending-save flush. A bare `q` over the results pane is now inert (the
+			// q quit binding is removed): it falls through to `return m, nil`.
 		}
 		return m, nil
 
-	default: // FocusPreview — quit is handled by the flush branch at the top of
-		// handleKey (WR-01); nothing else is meaningful this phase.
+	default: // FocusPreview — quit is Ctrl+C only (D-28 amended), handled by the
+		// flush branch at the top of handleKey; nothing else is meaningful this phase.
 		return m, nil
 	}
 }

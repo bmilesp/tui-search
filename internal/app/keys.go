@@ -19,7 +19,8 @@ import "charm.land/bubbles/v2/key"
 //     is now FIXED at 25% of the pane width and is NOT key-
 //     adjustable, so `[`/`]` no longer drive it.
 //   - NarrowLeft     : [          — shrink the left column −5% (D-02; D-17 reverted off shift+left).
-//   - Quit           : q / Ctrl+C — exit cleanly (q only when NOT typing — P2-D19)
+//   - Quit           : Ctrl+C — the SOLE quit (D-28 amended): the bare `q` quit is
+//     removed, so `q` types literally in inputs and is inert elsewhere.
 //   - Submit         : Enter      — run the search across the workspace (P2-D10)
 //   - MoveDown/Up    : down,j / up,k — move the results cursor (P2-D17)
 //   - PageDown/Up    : pgdown / pgup — page the results cursor (P2-D17)
@@ -85,8 +86,8 @@ func newKeyMap() keyMap {
 			key.WithHelp("[", "narrower"),
 		),
 		Quit: key.NewBinding(
-			key.WithKeys("q", "ctrl+c"),
-			key.WithHelp("q", "quit"),
+			key.WithKeys("ctrl+c"),
+			key.WithHelp("ctrl+c", "quit"),
 		),
 		Submit: key.NewBinding(
 			key.WithKeys("enter"),
@@ -202,10 +203,10 @@ var toggleHint = key.NewBinding(key.WithHelp("⌥", "toggles"))
 var resizeHint = key.NewBinding(key.WithHelp("[/]", "resize"))
 
 // ShortHelp implements help.KeyMap — the one-line help set, refreshed to the FINAL
-// keymap (D-29/D-26): "enter run/open · ctrl+f folders · ctrl+r replace all · ctrl+z undo ·
-// tab fields · ↑↓ move · ⌥ toggles · space expand · [/] resize · q quit". D-26 amended: the
-// bare `u` undo is REMOVED, so ctrl+z is the only undo hint. No stale bare-`f` or ambiguous
-// "enter search" hint.
+// keymap (D-29/D-26/D-28): "enter run/open · ctrl+f folders · ctrl+r replace all · ctrl+z undo ·
+// tab fields · ↑↓ move · ⌥ toggles · space expand · [/] resize · ctrl+c quit". D-26 amended: the
+// bare `u` undo is REMOVED, so ctrl+z is the only undo hint. D-28 amended: the bare `q` quit is
+// REMOVED, so ctrl+c is the only quit hint. No stale bare-`f` or ambiguous "enter search" hint.
 func (k keyMap) ShortHelp() []key.Binding {
 	// D-33: `ctrl+o open` is added to the one-line bar. To keep the bar within the
 	// terminal width, the lower-priority bare-nav hints (↓ move, space expand) drop from

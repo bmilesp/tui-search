@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -475,50 +476,98 @@ func TestQuitFlushesPendingSave(t *testing.T) {
 	}
 }
 
-// TestPlainQQuitFlushesPendingSave (WR-01): the bare `q` quit (outside a text
-// field) must route through the same flush as ctrl+c, not a bare tea.Quit, so a
-// pending debounced edit is not lost. We type into the query (arming the
-// debounce), Tab to the results pane (so `q` is a command, not literal text),
-// then press `q` and assert a non-nil flush command is returned and that the
-// flush writes the pending query.
-func TestPlainQQuitFlushesPendingSave(t *testing.T) {
+// TestPlainQOverNonInputPaneDoesNotQuit (D-28 amended 2026-06-29): the bare `q`
+// quit binding is REMOVED — Ctrl+C is the SOLE quit. Pressing `q` while a NON-input
+// pane (results) is focused must NOT quit: it returns no flush/quit sequence and is
+// inert (it is no longer bound to any results-pane command). Replaces the prior
+// TestPlainQQuitFlushesPendingSave, which asserted the now-removed q-quit flush.
+func TestPlainQOverNonInputPaneDoesNotQuit(t *testing.T) {
 	m, save, _ := newUnitModel(t)
 
 	// Type a query character (arms the debounce) while the search bar is focused.
 	mdl, _ := m.handleSearchBarKey(keyRune('z'))
 	mm := mdl.(Model)
 
-	// Move focus off the search bar so `q` is a command, not literal text.
+	// Move focus off the search bar; `q` must now be inert (no quit binding).
 	mm.focus = FocusResults
 
-	_, cmd := mm.handleKey(keyRune('q'))
-	if cmd == nil {
-		t.Fatal("plain `q` quit returned a nil cmd, want a tea.Sequence(flush, Quit) (WR-01)")
+	mdl2, cmd := mm.handleKey(keyRune('q'))
+	mm2 := mdl2.(Model)
+	if cmd != nil {
+		t.Fatal("plain `q` over the results pane returned a non-nil cmd, want nil (q quit removed — D-28 amended)")
 	}
-
-	// The flush writes the pending query exactly once.
-	drainCmd(mm, mm.quitFlush())
-	if save.count() != 1 {
-		t.Fatalf("q-quit flush wrote %d times, want exactly 1 (WR-01)", save.count())
+	// `q` must not have triggered any save flush.
+	if save.count() != 0 {
+		t.Fatalf("plain `q` triggered %d saves, want 0 — it must be fully inert (D-28 amended)", save.count())
 	}
-	if save.last.LastSearch.Query != "z" {
-		t.Fatalf("q-quit flush query = %q, want the pending %q (WR-01)", save.last.LastSearch.Query, "z")
+	// Focus is unchanged (no pane action fired).
+	if mm2.focus != FocusResults {
+		t.Fatalf("plain `q` changed focus to %v, want it to remain inert on FocusResults", mm2.focus)
 	}
 }
 
-// TestQQuitLiteralWhileTyping (WR-01): `q` must remain literal text in the
-// search bar (it only quits outside a text field). Pressing `q` while the search
-// bar is focused forwards the character to the query field rather than quitting.
-func TestQQuitLiteralWhileTyping(t *testing.T) {
+// TestQLiteralInQueryField (P2-D19 / D-28 amended): `q` must remain literal text in
+// the search bar. Pressing `q` while the query field is focused forwards the
+// character to the input rather than quitting (Ctrl+C is the only quit).
+func TestQLiteralInQueryField(t *testing.T) {
 	m, _, _ := newUnitModel(t)
 	// Search bar is the default focus; `q` should type, not quit.
 	mdl, cmd := m.handleKey(keyRune('q'))
 	mm := mdl.(Model)
-	// A quit would have produced a sequence cmd; a literal type produces a batch
-	// of (typeCmd, save). We assert by checking the query received the char.
+	// A literal type produces a batch of (typeCmd, save); never a quit sequence.
 	_ = cmd
 	if mm.searchbar.Query() != "q" {
-		t.Fatalf("`q` in the search bar = query %q, want it typed as literal text \"q\" (P2-D19/WR-01)", mm.searchbar.Query())
+		t.Fatalf("`q` in the search bar = query %q, want it typed as literal text \"q\" (P2-D19)", mm.searchbar.Query())
+	}
+}
+
+// TestCtrlCQuitFlushesSave (D-28): Ctrl+C is the SOLE quit and MUST still flush the
+// final synchronous save (folder scope + query + replace) before tea.Quit. Pressing
+// Ctrl+C while a non-input pane is focused returns a non-nil flush sequence and the
+// flush writes the pending state exactly once. Guards against a regression where
+// removing the `q` quit accidentally drops the flush-on-quit seam.
+func TestCtrlCQuitFlushesSave(t *testing.T) {
+	m, save, _ := newUnitModel(t)
+
+	// Arm a within-debounce edit, then move focus off the search bar.
+	mdl, _ := m.handleSearchBarKey(keyRune('z'))
+	mm := mdl.(Model)
+	mm.focus = FocusResults
+
+	_, cmd := mm.handleKey(tea.KeyPressMsg{Code: 'c', Text: "c", Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("ctrl+c over results returned a nil cmd, want a tea.Sequence(quitFlush, Quit) (D-28)")
+	}
+
+	// The flush writes the pending query exactly once — Ctrl+C must not lose the save.
+	drainCmd(mm, mm.quitFlush())
+	if save.count() != 1 {
+		t.Fatalf("ctrl+c quit-flush wrote %d times, want exactly 1 (D-28)", save.count())
+	}
+	if save.last.LastSearch.Query != "z" {
+		t.Fatalf("ctrl+c quit-flush query = %q, want the pending %q (D-28)", save.last.LastSearch.Query, "z")
+	}
+}
+
+// TestHelpBarShowsCtrlCQuitNotQ (D-28 amended): the one-line help bar must advertise
+// `ctrl+c quit` and must NOT advertise the removed `q quit` hint. Asserts against the
+// Quit binding's help so the help copy and the actual sole-quit chord never drift.
+func TestHelpBarShowsCtrlCQuitNotQ(t *testing.T) {
+	k := newKeyMap()
+	h := k.Quit.Help()
+	if h.Key != "ctrl+c" {
+		t.Fatalf("Quit help key = %q, want \"ctrl+c\" (D-28 amended: q quit removed)", h.Key)
+	}
+	if h.Desc != "quit" {
+		t.Fatalf("Quit help desc = %q, want \"quit\"", h.Desc)
+	}
+	// The Quit binding must no longer match a bare `q` keypress.
+	if key.Matches(keyRune('q'), k.Quit) {
+		t.Fatal("Quit binding still matches a bare `q` — the q quit key must be removed (D-28 amended)")
+	}
+	// It must still match ctrl+c.
+	if !key.Matches(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, k.Quit) {
+		t.Fatal("Quit binding no longer matches ctrl+c — ctrl+c must remain the sole quit (D-28)")
 	}
 }
 
