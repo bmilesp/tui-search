@@ -12,5 +12,10 @@ coverage.*
 .DS_Store
 *.swp
 
+# Internal planning / AI-tooling artifacts (kept local, not part of the public repo)
+/.planning/
+/CLAUDE.md
+/.claude/
+
 # NOTE: go.sum is intentionally NOT ignored — it MUST be committed
 # for supply-chain integrity (threat T-01-SC).
