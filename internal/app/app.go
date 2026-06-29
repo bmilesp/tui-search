@@ -9,6 +9,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -190,6 +192,13 @@ type Model struct {
 	// inject a spy so the `u`-routing property (restore once on a non-input pane,
 	// literal `u` in a field) is asserted with NO disk write, mirroring applyFn.
 	restoreFn func(undo map[string][]byte) replace.ReplaceDoneMsg
+
+	// openFileFn is the OS-opener seam used by ctrl+o (D-33). It defaults to
+	// openInSystemApp (xdg-open/open/start, the path as a SEPARATE argv element, .Start()
+	// not .Run() so it detaches and never blocks Update, and never modifies the file).
+	// Tests inject a spy so the open path is asserted with NO real process launched
+	// (T-05-13-OPEN), mirroring startSearchFn/saveFn/applyFn/restoreFn.
+	openFileFn func(path string) error
 }
 
 // confirmOpen reports whether the Confirm Replace modal currently owns input.
@@ -304,6 +313,10 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		// atomic-write-through-writeFn restore proven byte-for-byte in Plan 04 Task 1.
 		// undoStore starts nil / hasUndo=false — nothing to undo before the first apply.
 		restoreFn: replace.RestoreSnapshots,
+
+		// D-33: the ctrl+o opener seam defaults to the real OS opener (detached, argv-safe).
+		// Tests override it with a spy so no real process launches.
+		openFileFn: openInSystemApp,
 	}
 }
 
@@ -688,6 +701,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openConfirm()
 	}
 
+	// Ctrl+O — open the SELECTED results row's file in the OS default app (D-33). It is
+	// focus-INDEPENDENT and isCtrlChord-robust (a Ctrl-combo is unambiguous even while a
+	// text field is focused, D-15 / D-23), placed alongside the other isCtrlChord branches
+	// (after the modal-capture switch so an open modal still owns input, before the pane-
+	// cycle switch). It NEVER modifies the file: the opener only reads + hands it to the OS
+	// app, runs DETACHED (.Start()), and passes the path as a SEPARATE argv element — no
+	// shell string, so a crafted filename cannot inject a command (T-05-13-OPEN). With no
+	// selection it is an inert no-op with a brief status.
+	if isCtrlChord(msg, 'o') {
+		return m.openSelected()
+	}
+
 	// D-01 AMENDED: the replace row is PERMANENT — there is no reveal/toggle key. The
 	// field is always present under the query and is reached purely by sub-focus
 	// navigation (Tab/↓ cycle: query→replace→include→exclude→toggles) or a mouse
@@ -964,6 +989,46 @@ func (m Model) undoNow() tea.Cmd {
 	return func() tea.Msg {
 		return fn(undo)
 	}
+}
+
+// openSelected opens the currently-selected results row's file in the OS default app
+// (D-33). With no selection it is an inert no-op with a brief status — the seam is NOT
+// called. Otherwise it captures the selected path + the opener seam (pure values) and
+// returns a tea.Cmd that runs the open OFF the Update loop, so even though the real
+// opener is already non-blocking (.Start()), the call is defensively off-loop and
+// Update never waits on it (T-05-13-OPEN). The opener reads the file and hands it to
+// the OS app — it writes NOTHING (RPL/preview is read-only).
+func (m Model) openSelected() (tea.Model, tea.Cmd) {
+	if !m.hasSelected {
+		m.statusMsg = "no file selected to open"
+		return m, nil
+	}
+	path := m.selected.Path
+	fn := m.openFileFn
+	return m, func() tea.Msg {
+		_ = fn(path) // a failed open is non-fatal; the TUI keeps running
+		return nil
+	}
+}
+
+// openInSystemApp is the default ctrl+o opener seam (D-33): it launches the OS default
+// app for path using the per-GOOS opener (xdg-open on Linux, open on macOS, start on
+// Windows). The path is passed as a SEPARATE argv element — NEVER interpolated into a
+// shell string — so a filename containing spaces / `;` / `$` cannot inject a command
+// (T-05-13-OPEN). On Windows the empty title arg keeps a quoted path safe. It calls
+// .Start() (NOT .Run()/.Wait()) so the child process DETACHES and the TUI never blocks,
+// and it only READS the file (it modifies nothing).
+func openInSystemApp(path string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", path)
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "start", "", path)
+	default: // linux and other unixes
+		cmd = exec.Command("xdg-open", path)
+	}
+	return cmd.Start()
 }
 
 // inTextField reports whether a typed letter (e.g. `f`) should be literal text

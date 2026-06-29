@@ -59,6 +59,7 @@ type keyMap struct {
 	ExcludeFile    key.Binding // X — exclude/include the whole focused file (RPL-04, D-09). Results-pane only.
 	CycleScope     key.Binding // space — cycle the per-folder search scope (D-21). Fires ONLY when SubFolderScope is the sub-focus (mirrors the toggle-bar's space-to-act), so it stays literal text in every search field per D-15.
 	UndoTrigger    key.Binding // ctrl+z — the SOLE undo of the last applied replace batch (D-26 amended: the bare `u` undo is removed). A Ctrl-combo is unambiguous even while a text field is focused (D-15), so it carries NO !inTextField guard; the runtime hasUndo guard gates whether it acts. Bubble Tea runs the terminal in raw mode (ISIG off) so ctrl+z is a key event, NOT SIGTSTP — the handler returns the undo Cmd and NEVER tea.Suspend, so the app does not background.
+	OpenFile       key.Binding // ctrl+o — open the selected results row's file in the OS default app (D-33). Focus-independent (a Ctrl-combo is safe even while a text field is focused, D-15) and isCtrlChord-robust (D-23). The opener runs detached (Start, not Run) and modifies nothing. This binding is the single source of truth for the chord identity + the help-bar copy; isCtrlChord(msg,'o') is the Text-resilient matcher in the router.
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -181,6 +182,10 @@ func newKeyMap() keyMap {
 			// No WithDisabled: ctrl+z is a fixed chord and the SOLE undo (D-26 amended);
 			// the runtime hasUndo guard in handleKey gates whether it acts.
 		),
+		OpenFile: key.NewBinding(
+			key.WithKeys("ctrl+o"),
+			key.WithHelp("ctrl+o", "open"),
+		),
 	}
 }
 
@@ -202,7 +207,11 @@ var resizeHint = key.NewBinding(key.WithHelp("[/]", "resize"))
 // bare `u` undo is REMOVED, so ctrl+z is the only undo hint. No stale bare-`f` or ambiguous
 // "enter search" hint.
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.NextField, k.PrevPane, k.MoveDown, toggleHint, k.ExpandCollapse, resizeHint, k.Quit}
+	// D-33: `ctrl+o open` is added to the one-line bar. To keep the bar within the
+	// terminal width, the lower-priority bare-nav hints (↓ move, space expand) drop from
+	// the one-line set — they remain in FullHelp — while the chord cluster (ctrl+f/ctrl+r/
+	// ctrl+z/ctrl+o), the focus hints (tab/shift+tab), and quit stay on the one line.
+	return []key.Binding{k.Submit, k.OpenFolders, k.ReplaceTrigger, k.UndoTrigger, k.OpenFile, k.NextField, k.PrevPane, toggleHint, resizeHint, k.Quit}
 }
 
 // FullHelp implements help.KeyMap — the expanded, column-grouped help set.
@@ -212,7 +221,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.UndoTrigger, k.OpenFolders, k.CycleScope},
+		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.UndoTrigger, k.OpenFolders, k.CycleScope, k.OpenFile},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }
