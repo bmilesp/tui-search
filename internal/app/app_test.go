@@ -327,21 +327,30 @@ func TestPathsSeededFromModalAtLaunch(t *testing.T) {
 	}
 }
 
-// TestImmediateSaveOnFolderChange: adding a valid folder and removing a folder
-// each call the saveFn exactly once (immediate, no debounce) and re-seed
-// m.paths to the modal's FolderPaths (D-11).
+// TestImmediateSaveOnFolderChange (D-20 REDESIGNED): adding a valid folder via the
+// add row, then removing it via the folder-row del→y confirm, each call the saveFn
+// exactly once (immediate, no debounce) and re-seed m.paths to the modal's
+// FolderPaths (D-11).
 func TestImmediateSaveOnFolderChange(t *testing.T) {
 	dir := t.TempDir()
 
 	m, save, _ := newUnitModel(t)
 	m.modal = modalFolders
-
-	// Type a valid directory path into the add input, char by char.
-	for _, r := range dir {
-		m.foldersModal.Update(keyRune(r))
+	// An empty workspace opens with the cursor on the add row (index 0 == len(folders)).
+	if !m.foldersModal.AddRowSelected() {
+		t.Fatalf("an empty modal must open on the add row")
 	}
 
-	mdl, cmd := m.handleModalKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Type a valid directory path into the add input, char by char (the add row is
+	// selected, so each key forwards to the add input as literal text).
+	mdl := tea.Model(m)
+	for _, r := range dir {
+		var cmd tea.Cmd
+		mdl, cmd = mdl.(Model).handleModalKey(keyRune(r))
+		mdl = drainCmd(mdl, cmd)
+	}
+
+	mdl, cmd := mdl.(Model).handleModalKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	mdl = drainCmd(mdl, cmd)
 	mm := mdl.(Model)
 
@@ -352,30 +361,36 @@ func TestImmediateSaveOnFolderChange(t *testing.T) {
 		t.Fatalf("add: m.paths = %v, want it re-seeded to 1 folder", mm.paths)
 	}
 
-	// Now remove the selected folder — another immediate save. The remove key is
-	// `delete` (NOT bare `x`), since the add input owns text (CR-01).
+	// Now remove the only folder — del on the folder row starts the confirm, `y`
+	// commits it (another immediate save). Select folder row 0 first.
+	mm.foldersModal.SelectRow(0)
 	mdl2, cmd2 := mm.handleModalKey(tea.KeyPressMsg{Code: tea.KeyDelete})
 	mdl2 = drainCmd(mdl2, cmd2)
 	mm2 := mdl2.(Model)
+	if !mm2.foldersModal.ConfirmingDelete() {
+		t.Fatalf("del on a folder row must start the y/n confirm (D-20)")
+	}
+	mdl3, cmd3 := mm2.handleModalKey(keyRune('y'))
+	mdl3 = drainCmd(mdl3, cmd3)
+	mm3 := mdl3.(Model)
 
 	if save.count() != 2 {
 		t.Fatalf("remove: saveFn called %d times total, want 2 (immediate, D-11)", save.count())
 	}
-	if len(mm2.paths) != 0 {
-		t.Fatalf("remove: m.paths = %v, want empty after removing the only folder", mm2.paths)
+	if len(mm3.paths) != 0 {
+		t.Fatalf("remove: m.paths = %v, want empty after removing the only folder", mm3.paths)
 	}
 }
 
-// TestModalPathCharsReachInput (CR-01): while the folders modal owns input, the
-// keys j, k, and x are literal path characters — they must reach the add-folder
-// textinput, NOT be consumed as nav/remove commands. Pressing `x` in particular
-// must NOT remove the selected folder. Arrow keys still navigate and `delete`
-// still removes.
+// TestModalPathCharsReachInput (D-20 REDESIGNED / CR-01): while the add row is
+// selected, the keys j, k, and x are literal path characters — they reach the
+// add-folder textinput, NOT consumed as commands. Pressing `x`/`d` in particular must
+// NOT remove a folder or start a delete confirm (typing can never delete).
 func TestModalPathCharsReachInput(t *testing.T) {
 	m, save, _ := newUnitModel(t)
 	m.modal = modalFolders
+	// Empty workspace → cursor on the add row, where printable keys are literal text.
 
-	// Type a path fragment containing j, k, and x (e.g. "/home/jack/x").
 	mdl := tea.Model(m)
 	for _, r := range "/home/jack/x" {
 		var cmd tea.Cmd
@@ -389,6 +404,9 @@ func TestModalPathCharsReachInput(t *testing.T) {
 	}
 	if save.count() != 0 {
 		t.Fatalf("typing path chars triggered %d immediate saves, want 0 (no command fired, CR-01)", save.count())
+	}
+	if mm.foldersModal.ConfirmingDelete() {
+		t.Fatalf("typing `x` started a delete confirm; the add row must never delete (CR-01)")
 	}
 	if len(mm.foldersModal.Folders()) != 0 {
 		t.Fatalf("typing `x` removed a folder; folders = %v, want none (CR-01)", mm.foldersModal.Folders())

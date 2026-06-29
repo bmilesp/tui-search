@@ -18,80 +18,108 @@ import (
 // centered overlay.
 const modalMaxWidth = 72
 
-// FoldersModal is the project's first reusable centered modal overlay (D-01): a
-// folder list with per-folder missing flags, an add-folder textinput with
-// built-in path tab-completion (D-02), and an inline add-validation error
-// (D-03). It owns ONLY its own state and renders a bordered dialog STRING — the
-// app centers it via lipgloss.Place (the modal does not place itself). Like
-// every pane it consumes the injected theme.Styles and references no raw color
+// FoldersModal is the project's first reusable centered modal overlay, REDESIGNED
+// for D-20 (verification feedback 2026-06-28) into a single SELECTABLE LIST: one
+// row per workspace folder PLUS a final "+ add new folder" row. The cursor ranges
+// over [0, len(folders)] — index len(folders) is the add row (AddRowSelected()).
+// Arrows/Tab move the selection through ALL rows (folders + add row, wrapping).
+// While the add row is selected the path textinput is Focus()ed and captures
+// printable keys (with directory suggestions, D-02); on a folder row the input is
+// Blur()ed and captures NOTHING. A folder-row delete is now EXPLICIT: BeginDelete
+// arms a pending y/n confirm and RemoveSelected fires ONLY on ConfirmDelete —
+// overriding Phase 4 D-11's no-confirmation remove for THIS modal, since deletes
+// are now an explicit action. The add row captures `del`/`d` as literal text, so a
+// delete can NEVER fire mid-type (the D-15 focus rule). It owns ONLY its own state
+// and renders a bordered dialog STRING — the app centers it via lipgloss.Place.
+// Like every pane it consumes the injected theme.Styles and references no raw color
 // (SC-5 — no hex literal, no lipgloss.Color in this file).
-//
-// It is built as the reusable dialog pattern Phase 5 (confirm) and Phase 7
-// (named-workspace) reuse.
 type FoldersModal struct {
-	styles   theme.Styles
-	folders  []workspace.FolderState // current folders + runtime missing flags (D-08)
-	cursor   int                     // selected folder row (clamped to range)
-	addInput textinput.Model         // add-folder field with built-in suggestions (D-02)
-	errMsg   string                  // inline add-validation error (D-03); empty when none
-	focus    modalFocus              // which surface (input vs list) owns input (D-20)
-	width    int
-	height   int
+	styles        theme.Styles
+	folders       []workspace.FolderState // current folders + runtime missing flags (D-08)
+	cursor        int                     // selected row: [0, len(folders)] — index len(folders) is the add row
+	addInput      textinput.Model         // add-folder field with built-in suggestions (D-02)
+	errMsg        string                  // inline add-validation error (D-03); empty when none
+	pendingDelete bool                    // D-20 REDESIGNED: a folder-row delete awaits y/n confirmation
+	width         int
+	height        int
 }
-
-// modalFocus is the folders-modal's input/list focus discriminator (D-20). It
-// applies the D-15 focus rule INSIDE the modal: while the path INPUT is focused a
-// printable key (`d`/`x`) types literally; only while the folder LIST is focused
-// can a delete command fire. This makes the accidental-mid-typing-delete bug
-// structurally impossible — the app router (handleModalKey) reads FocusedList() to
-// decide whether d/x are a remove command or literal text.
-type modalFocus int
-
-const (
-	focusInput modalFocus = iota // the add-folder path input owns input (default on open)
-	focusList                    // the folder list owns input — d/x delete here
-)
 
 // NewFoldersModal builds the modal from the injected Styles. The add-folder
 // input enables the built-in textinput completer (ShowSuggestions) so Tab
-// accepts/cycles directory candidates (D-02 — no external completer dep).
+// accepts/cycles directory candidates (D-02 — no external completer dep). The add
+// input starts Blurred: on open the cursor sits on the first folder row (or the add
+// row when the list is empty), and syncAddFocus drives the focus from the selection.
 func NewFoldersModal(s theme.Styles) FoldersModal {
 	ti := textinput.New()
 	ti.Prompt = "add folder: "
 	ti.Placeholder = "type a path"
 	ti.ShowSuggestions = true // built-in Tab-completion (D-02)
-	ti.Focus()
-	return FoldersModal{
+	m := FoldersModal{
 		styles:   s,
 		addInput: ti,
-		focus:    focusInput, // input is the default focus (type-a-path-first flow, D-20)
 	}
+	m.syncAddFocus()
+	return m
 }
 
-// FocusedList reports whether the folder LIST currently owns input (D-20). The app
-// router calls this to gate the delete command: d/delete/x remove the selected
-// folder ONLY when this returns true; while the input is focused those keys are
-// literal path text.
-func (m FoldersModal) FocusedList() bool { return m.focus == focusList }
+// addRowIndex is the cursor index of the "+ add new folder" row — always the slot
+// just past the last folder (D-20 REDESIGNED).
+func (m FoldersModal) addRowIndex() int { return len(m.folders) }
 
-// InputFocused reports whether the add-folder PATH INPUT currently owns input
-// (the inverse of FocusedList) — the predicate the app router uses to forward
-// d/x to the textinput as literal text rather than treating them as commands (D-20).
-func (m FoldersModal) InputFocused() bool { return m.focus == focusInput }
+// AddRowSelected reports whether the cursor is on the "+ add new folder" row
+// (D-20 REDESIGNED). The app router uses this to decide whether Enter adds a folder
+// and whether printable keys forward to the add input as literal text.
+func (m FoldersModal) AddRowSelected() bool { return m.cursor == m.addRowIndex() }
 
-// ToggleFocus flips focus between the add-folder input and the folder list (D-20,
-// driven by Tab). It Focus()es the add input when switching to the input and
-// Blur()s it when switching to the list, so the textinput cursor only blinks on the
-// live surface and the list keys (d/x to delete, arrows to navigate) are reachable
-// without the input swallowing them.
-func (m *FoldersModal) ToggleFocus() {
-	if m.focus == focusInput {
-		m.focus = focusList
-		m.addInput.Blur()
+// ConfirmingDelete reports whether a folder-row delete is awaiting y/n confirmation
+// (D-20 REDESIGNED). The app router reads it to gate `y`/`n` and to swallow other keys.
+func (m FoldersModal) ConfirmingDelete() bool { return m.pendingDelete }
+
+// BeginDelete arms the pending y/n confirmation for the selected FOLDER row
+// (D-20 REDESIGNED). It is a no-op on the add row (nothing to delete) — so the
+// destructive path can never start while the user is typing a path.
+func (m *FoldersModal) BeginDelete() {
+	if m.AddRowSelected() || len(m.folders) == 0 {
 		return
 	}
-	m.focus = focusInput
-	m.addInput.Focus()
+	m.pendingDelete = true
+}
+
+// ConfirmDelete removes the cursored folder (RemoveSelected) and clears the pending
+// state (D-20 REDESIGNED). It returns whether a folder was actually removed so the
+// app reseeds + re-clamps the D-21 scope only on a real removal.
+func (m *FoldersModal) ConfirmDelete() bool {
+	if !m.pendingDelete {
+		return false
+	}
+	removed := m.RemoveSelected()
+	m.pendingDelete = false
+	return removed
+}
+
+// CancelDelete clears the pending y/n confirmation without removing anything
+// (D-20 REDESIGNED) — the n/esc path.
+func (m *FoldersModal) CancelDelete() { m.pendingDelete = false }
+
+// SelectRow selects row i (a folder row or the add row), clamped into
+// [0, len(folders)] (D-20 REDESIGNED). It is the seam a mouse click uses to
+// select/activate a row, and the test seam for positioning the cursor. It re-syncs
+// the add-input focus so only the add row captures text.
+func (m *FoldersModal) SelectRow(i int) {
+	m.cursor = i
+	m.clampCursor()
+	m.syncAddFocus()
+}
+
+// syncAddFocus Focus()es the add textinput when the add row is selected and Blur()s
+// it otherwise (D-20 REDESIGNED) — so only the add row blinks a cursor and only the
+// add row captures printable keys. Called by every move/select helper.
+func (m *FoldersModal) syncAddFocus() {
+	if m.AddRowSelected() {
+		m.addInput.Focus()
+		return
+	}
+	m.addInput.Blur()
 }
 
 // SetAddInputForTest sets the add-folder input value directly — a test seam used by
@@ -100,15 +128,20 @@ func (m *FoldersModal) ToggleFocus() {
 func (m *FoldersModal) SetAddInputForTest(v string) { m.addInput.SetValue(v) }
 
 // SelectedIndexForTest exposes the current cursor index for tests asserting list
-// navigation while the list is focused (D-20). It is a read-only test seam — the
-// app never depends on the raw index.
+// navigation (D-20 REDESIGNED). It is a read-only test seam — the app never depends
+// on the raw index.
 func (m FoldersModal) SelectedIndexForTest() int { return m.cursor }
+
+// AddInputFocusedForTest reports whether the add textinput is currently focused — a
+// read-only test seam to assert that only the add row captures text (D-20 REDESIGNED).
+func (m FoldersModal) AddInputFocusedForTest() bool { return m.addInput.Focused() }
 
 // SetFolders replaces the folder list (the app passes the on-open re-validated
 // FolderState slice from workspace.ReValidate — D-08) and clamps the cursor.
 func (m *FoldersModal) SetFolders(fs []workspace.FolderState) {
 	m.folders = fs
 	m.clampCursor()
+	m.syncAddFocus()
 }
 
 // Folders returns the current folder state slice (path + missing flag).
@@ -130,38 +163,41 @@ func (m FoldersModal) Err() string { return m.errMsg }
 
 // AddInputValue returns the current text in the add-folder input (used by tests
 // to assert that literal path characters reach the field rather than being
-// swallowed as modal commands — CR-01).
+// swallowed as modal commands — CR-01 / D-20).
 func (m FoldersModal) AddInputValue() string { return m.addInput.Value() }
 
-// MoveUp moves the selection up one folder row (clamped at the top).
+// MoveUp moves the selection up one row (D-20 REDESIGNED — wraps across the N+1
+// rows: from folder 0 it wraps to the add row).
 func (m *FoldersModal) MoveUp() {
-	m.cursor--
-	m.clampCursor()
+	n := len(m.folders) + 1 // N folders + the add row
+	m.cursor = (m.cursor - 1 + n) % n
+	m.syncAddFocus()
 }
 
-// MoveDown moves the selection down one folder row (clamped at the bottom).
+// MoveDown moves the selection down one row (D-20 REDESIGNED — wraps across the
+// N+1 rows: from the add row it wraps to folder 0).
 func (m *FoldersModal) MoveDown() {
-	m.cursor++
-	m.clampCursor()
+	n := len(m.folders) + 1 // N folders + the add row
+	m.cursor = (m.cursor + 1) % n
+	m.syncAddFocus()
 }
 
-// clampCursor keeps the cursor within the folder-row range.
+// clampCursor keeps the cursor within [0, len(folders)] — the add-row index is the
+// upper bound now (D-20 REDESIGNED: +1 over the folder count).
 func (m *FoldersModal) clampCursor() {
 	if m.cursor < 0 {
 		m.cursor = 0
 	}
-	if m.cursor > len(m.folders)-1 {
-		m.cursor = len(m.folders) - 1
-	}
-	if m.cursor < 0 {
-		m.cursor = 0
+	if m.cursor > len(m.folders) { // len(folders) IS the valid add-row index
+		m.cursor = len(m.folders)
 	}
 }
 
-// Update forwards a message (a typed key while the modal owns input) to the
+// Update forwards a message (a typed key while the add row owns input) to the
 // add-folder textinput, then repopulates the directory suggestions from the new
-// value's parent dir (D-02). The app routes Esc/Enter/x/↑/↓ directly and sends
-// every OTHER key here, so Tab is suggestion-accept (NOT pane-cycle — Pitfall 4).
+// value's parent dir (D-02). The app routes navigation/commands directly and sends
+// every OTHER key here ONLY while the add row is selected, so Tab is suggestion-
+// accept (NOT pane-cycle — Pitfall 4) and d/x are literal path text (D-20).
 func (m *FoldersModal) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.addInput, cmd = m.addInput.Update(msg)
@@ -268,26 +304,34 @@ func (m *FoldersModal) AddCurrent() bool {
 	m.addInput.SetValue("")
 	m.addInput.SetSuggestions(nil)
 	m.errMsg = ""
+	// The cursor stays on the add row (now the slot past the freshly-appended folder)
+	// so the user can immediately add another; clampCursor keeps it in range.
+	m.clampCursor()
+	m.syncAddFocus()
 	return true
 }
 
-// RemoveSelected drops the folder under the cursor (D-11 remove; reversible, no
-// confirmation). It returns true when a folder was removed (a save + reseed is
-// due), false when the list is empty. The cursor is re-clamped after removal.
+// RemoveSelected drops the folder under the cursor and re-clamps the cursor into
+// the new [0, len(folders)] range (D-20 REDESIGNED). It returns true when a folder
+// was removed (a save + reseed is due), false when the cursor is not on a folder row
+// (the add row) or the list is empty. The actual user-facing remove is gated behind
+// ConfirmDelete (the y/n confirm) — RemoveSelected itself is the unguarded primitive.
 func (m *FoldersModal) RemoveSelected() bool {
 	if m.cursor < 0 || m.cursor >= len(m.folders) {
 		return false
 	}
 	m.folders = append(m.folders[:m.cursor], m.folders[m.cursor+1:]...)
 	m.clampCursor()
+	m.syncAddFocus()
 	return true
 }
 
-// View renders the bordered dialog STRING (the app centers it via
-// lipgloss.Place — the modal never places itself). It paints the Title-Case
-// title, the folder list with a ▸ cursor on the active row and a " (missing)"
-// suffix on missing rows, the empty-list copy when there are no folders, the
-// add input, the inline error directly under it when set, and the faint hint
+// View renders the bordered dialog STRING (the app centers it via lipgloss.Place —
+// the modal never places itself). It paints the Title-Case title, each folder row
+// (▸ cursor + " (missing)" suffix), then the final "+ add new folder" row (bold/
+// selected when AddRowSelected, with the add input shown beneath it while selected),
+// an inline error under the input when set, the inline delete-confirm line
+// `delete <path>? (y/n)` while ConfirmingDelete(), and the selection-aware hint
 // lines. Color comes ONLY from the injected Styles (SC-5).
 func (m FoldersModal) View() string {
 	var rows []string
@@ -295,48 +339,43 @@ func (m FoldersModal) View() string {
 	// Title (Title Case per UI-SPEC) — reuse the bold-lavender field label role.
 	rows = append(rows, m.styles.FieldLabelActive.Render("Workspace Folders"))
 
-	// A "Folders" list header that renders lavender (FieldLabelActive) when the LIST
-	// owns focus, otherwise plain bold — so the user can see which surface is live
-	// (D-20). Color comes only from the injected styles (SC-5).
-	if m.focus == focusList {
-		rows = append(rows, m.styles.FieldLabelActive.Render("Folders"))
-	} else {
-		rows = append(rows, m.styles.Base.Bold(true).Render("Folders"))
-	}
-
 	// Folder list (or the empty-list copy).
 	if len(m.folders) == 0 {
-		rows = append(rows, m.styles.Banner.Render("(no folders yet — type a path above and press enter)"))
+		rows = append(rows, m.styles.Banner.Render("(no folders yet — select the add row below)"))
 	} else {
 		for i, f := range m.folders {
 			rows = append(rows, m.renderFolderRow(i, f))
 		}
 	}
-	rows = append(rows, "")
 
-	// Add-input label: lavender when the INPUT owns focus (D-20), else plain bold.
-	if m.focus == focusInput {
-		rows = append(rows, m.styles.FieldLabelActive.Render("Add Folder"))
-	} else {
-		rows = append(rows, m.styles.Base.Bold(true).Render("Add Folder"))
+	// The "+ add new folder" row, selected/bold when the cursor is on it.
+	rows = append(rows, m.renderAddRow())
+	// While the add row is selected, show the path input beneath it.
+	if m.AddRowSelected() {
+		rows = append(rows, m.addInput.View())
+		if m.errMsg != "" {
+			rows = append(rows, m.styles.ModalError.Render(m.errMsg))
+		}
 	}
 
-	// Add input + inline error directly under it (no blank row) when set.
-	rows = append(rows, m.addInput.View())
-	if m.errMsg != "" {
-		rows = append(rows, m.styles.ModalError.Render(m.errMsg))
+	// Inline delete-confirm line (themed via ModalError) when awaiting y/n.
+	if m.pendingDelete && m.cursor >= 0 && m.cursor < len(m.folders) {
+		confirm := "delete " + m.folders[m.cursor].Path + "? (y/n)"
+		rows = append(rows, "")
+		rows = append(rows, m.styles.ModalError.Render(confirm))
 	}
+
 	rows = append(rows, "")
 
-	// Faint hint lines (BorderMuted via the Banner role) — reflect the focus model
-	// (D-20): while the input is focused the hints show the add/list-toggle keys;
-	// while the list is focused they show the delete/select/toggle keys.
-	if m.focus == focusList {
-		rows = append(rows, m.styles.Banner.Render("d/del remove · ↑/↓ select · tab to input"))
+	// Selection-aware hint lines (BorderMuted via the Banner role).
+	switch {
+	case m.pendingDelete:
+		rows = append(rows, m.styles.Banner.Render("y to delete · n/esc to cancel"))
+	case m.AddRowSelected():
+		rows = append(rows, m.styles.Banner.Render("type a path · enter to add · ↑/↓ select"))
 		rows = append(rows, m.styles.Banner.Render("esc to close"))
-	} else {
-		rows = append(rows, m.styles.Banner.Render("tab to folder list · enter to add · esc to close"))
-		rows = append(rows, m.styles.Banner.Render("type a path · ↑/↓ to complete"))
+	default:
+		rows = append(rows, m.styles.Banner.Render("del/d remove · ↑/↓ select · esc to close"))
 	}
 
 	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
@@ -350,15 +389,17 @@ func (m FoldersModal) View() string {
 
 // renderFolderRow renders one folder row with a ▸ cursor on the selected row
 // (bold lavender via SelectedRow) and a " (missing)" Missing-styled suffix when
-// the folder no longer resolves to a directory (D-08).
+// the folder no longer resolves to a directory (D-08). The add-row selection never
+// highlights a folder row (the cursor is on the add row then).
 func (m FoldersModal) renderFolderRow(i int, f workspace.FolderState) string {
 	marker := "  "
-	if i == m.cursor {
+	selected := i == m.cursor && !m.AddRowSelected()
+	if selected {
 		marker = "▸ "
 	}
 	text := marker + f.Path
 	var rendered string
-	if i == m.cursor {
+	if selected {
 		rendered = m.styles.SelectedRow.Bold(true).Render(text)
 	} else {
 		rendered = m.styles.Base.Render(text)
@@ -367,4 +408,18 @@ func (m FoldersModal) renderFolderRow(i int, f workspace.FolderState) string {
 		rendered += m.styles.Missing.Render(" (missing)")
 	}
 	return rendered
+}
+
+// renderAddRow renders the final "+ add new folder" row, highlighted (SelectedRow +
+// bold) when the cursor is on it, otherwise plain (D-20 REDESIGNED).
+func (m FoldersModal) renderAddRow() string {
+	marker := "  "
+	if m.AddRowSelected() {
+		marker = "▸ "
+	}
+	text := marker + "+ add new folder"
+	if m.AddRowSelected() {
+		return m.styles.SelectedRow.Bold(true).Render(text)
+	}
+	return m.styles.Base.Render(text)
 }

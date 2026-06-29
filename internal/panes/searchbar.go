@@ -242,6 +242,11 @@ func (b *SearchBar) SetRememberedScope(path string) {
 	}
 }
 
+// ScopeFoldersForTest exposes the current per-folder scope options — a read-only
+// test seam used to assert the scope was reseeded + re-clamped after a folder
+// add/remove (D-21 / T-05-13-SCOPE). The app never depends on the raw slice.
+func (b SearchBar) ScopeFoldersForTest() []string { return b.scopeFolders }
+
 // SetSubFocusForTest moves the sub-focus to f directly — a test seam used by the
 // app layer to position the FSM (e.g. on SubFolderScope) without simulating the
 // full Tab/arrow walk. Mirrors the existing SetQuery/SetInclude value seams.

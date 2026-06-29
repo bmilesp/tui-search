@@ -93,45 +93,41 @@ func seedTwoFolders(t *testing.T) (string, string) {
 	return a, b
 }
 
-// TestModalTabAndDelete (D-20): with the input focused (default), a `d` keypress
-// types into the add input and removes NO folder. A `tab` toggles to list-focus; a
-// subsequent `d` removes the selected folder AND reseeds m.paths AND fires a save.
-// `tab` again returns to the input where `d` types literally.
-func TestModalTabAndDelete(t *testing.T) {
+// TestModalDeleteConfirmFlow (D-20 REDESIGNED): on a folder row, `d` starts a y/n
+// confirm and removes NOTHING until `y`; `y` removes the selected folder AND reseeds
+// m.paths AND fires an immediate save. On the add row, `d` types literally and never
+// deletes — the destructive path can never fire mid-type (T-05-13-DEL).
+func TestModalDeleteConfirmFlow(t *testing.T) {
 	a, b := seedTwoFolders(t)
 	d := newScopeDriver(t, []string{a, b})
 
-	// Open the folders modal (Ctrl+F, focus-independent per D-29).
+	// Open the folders modal (Ctrl+F, focus-independent per D-29). The cursor opens
+	// on the first FOLDER row.
 	d.m.focus = FocusResults
 	d.step(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	if d.m.modal != modalFolders {
 		t.Fatalf("Ctrl+F should open the folders modal; got modal=%v", d.m.modal)
 	}
-	if d.m.foldersModal.FocusedList() {
-		t.Fatalf("the modal must open with the INPUT focused, not the list (D-20)")
+	if d.m.foldersModal.AddRowSelected() {
+		t.Fatalf("the modal must open on a FOLDER row, not the add row (D-20)")
 	}
 
-	// `d` while the input is focused types into the add field; no folder removed.
 	before := len(d.m.foldersModal.FolderPaths())
+
+	// `d` on a folder row STARTS the confirm — no removal yet.
 	d.step(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if !d.m.foldersModal.ConfirmingDelete() {
+		t.Fatalf("`d` on a folder row must start the delete confirm (D-20)")
+	}
 	if got := len(d.m.foldersModal.FolderPaths()); got != before {
-		t.Fatalf("`d` while input-focused removed a folder: %d→%d (D-20)", before, got)
-	}
-	if v := d.m.foldersModal.AddInputValue(); v == "" {
-		t.Fatalf("`d` while input-focused should type into the add field; add value is empty (D-20)")
+		t.Fatalf("the folder must remain until `y`: %d→%d (D-20)", before, got)
 	}
 
-	// Tab toggles to list-focus.
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab})
-	if !d.m.foldersModal.FocusedList() {
-		t.Fatalf("Tab inside the modal should move focus to the list (D-20)")
-	}
-
-	// `d` while the list is focused removes the selected folder + reseeds + saves.
+	// `y` confirms — removes + reseeds m.paths + fires the immediate save.
 	savesBefore := d.saves
-	d.step(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	d.step(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if got := len(d.m.foldersModal.FolderPaths()); got != before-1 {
-		t.Fatalf("`d` while list-focused should remove a folder: %d→%d (D-20)", before, got)
+		t.Fatalf("`y` should remove a folder: %d→%d (D-20)", before, got)
 	}
 	if len(d.m.paths) != before-1 {
 		t.Fatalf("m.paths must be reseeded after a remove: len=%d, want %d (D-20)", len(d.m.paths), before-1)
@@ -140,27 +136,21 @@ func TestModalTabAndDelete(t *testing.T) {
 		t.Fatalf("removing a folder must fire an immediate save (D-11): saves %d→%d", savesBefore, d.saves)
 	}
 
-	// Tab back to the input — `d` types again.
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab})
-	if d.m.foldersModal.FocusedList() {
-		t.Fatalf("Tab again should return focus to the input (D-20)")
+	// Navigate to the add row (down past the surviving folder) and confirm `d` types,
+	// never deletes (T-05-13-DEL).
+	for !d.m.foldersModal.AddRowSelected() {
+		d.step(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	cntBefore := len(d.m.foldersModal.FolderPaths())
 	d.step(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if d.m.foldersModal.ConfirmingDelete() {
+		t.Fatalf("`d` on the add row must NOT start a delete confirm (D-20)")
+	}
 	if got := len(d.m.foldersModal.FolderPaths()); got != cntBefore {
-		t.Fatalf("`d` after Tab-back-to-input must type, not delete: %d→%d (D-20)", cntBefore, got)
+		t.Fatalf("`d` on the add row must type, not delete: %d→%d (D-20)", cntBefore, got)
 	}
-
-	// `x` while the list is focused also deletes (D-20).
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab}) // → list
-	if !d.m.foldersModal.FocusedList() {
-		t.Fatalf("Tab should re-focus the list")
-	}
-	if n := len(d.m.foldersModal.FolderPaths()); n > 0 {
-		d.step(tea.KeyPressMsg{Code: 'x', Text: "x"})
-		if got := len(d.m.foldersModal.FolderPaths()); got != n-1 {
-			t.Fatalf("`x` while list-focused should remove a folder: %d→%d (D-20)", n, got)
-		}
+	if v := d.m.foldersModal.AddInputValue(); v == "" {
+		t.Fatalf("`d` on the add row should type into the add field; add value is empty (D-20)")
 	}
 }
 
@@ -269,9 +259,13 @@ func TestScopeSeededOnFolderChange(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	// Open the modal and add newDir (type the path, then Enter). Ctrl+F per D-29.
+	// Open the modal and add newDir via the add row (D-20 REDESIGNED): navigate to the
+	// add row, stage the path, then Enter. Ctrl+F per D-29.
 	d.m.focus = FocusResults
 	d.step(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	for !d.m.foldersModal.AddRowSelected() {
+		d.step(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
 	d.m.foldersModal.SetAddInputForTest(newDir)
 	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
 
@@ -280,12 +274,12 @@ func TestScopeSeededOnFolderChange(t *testing.T) {
 		t.Fatalf("after adding a folder, the scope selector should list it (D-21)")
 	}
 
-	// Remove a folder (list-focus → d) and confirm the options reseed (the removed
-	// path is no longer reachable, the remaining one is).
-	d.step(tea.KeyPressMsg{Code: tea.KeyTab}) // input → list
-	// Cursor is on the first folder; remove it.
+	// Remove a folder (folder-row → d → y confirm) and confirm the options reseed (the
+	// removed path is no longer reachable). SelectRow(0) puts the cursor on the first folder.
+	d.m.foldersModal.SelectRow(0)
 	removed := d.m.foldersModal.FolderPaths()[d.m.foldersModal.SelectedIndexForTest()]
 	d.step(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	d.step(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if scopeReaches(d.m.searchbar, removed) {
 		t.Fatalf("after removing a folder, the scope selector must NOT list it (D-21)")
 	}

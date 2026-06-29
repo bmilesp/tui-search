@@ -972,74 +972,90 @@ func isCtrlChord(msg tea.KeyPressMsg, code rune) bool {
 	return msg.Mod&tea.ModCtrl != 0 && msg.Code == code
 }
 
-// handleModalKey routes a keypress while the folders modal owns input (the
-// capture state — Pitfall 4). The add-folder textinput is the active input
-// surface, so the only keys consumed as commands here are ones that can NEVER
-// be literal path text: Esc closes; the bare arrow keys (up/down) navigate the
-// folder list; the delete key removes the selected folder and saves immediately
-// (D-11); Enter validates+adds and saves immediately (D-11). Crucially the
-// result-pane bindings (MoveUp/MoveDown alias j/k, RemoveFolder = bare x) are
-// NOT reused here — they would shadow ordinary path characters and `x` would
-// destructively remove a folder mid-type (CR-01). Every OTHER key forwards to
-// the modal's add input so Tab is suggestion-accept (NOT pane-cycle) and j/k/x
-// type literally. Folder add/remove re-seed m.paths so a later search uses the
-// updated scope.
+// handleModalKey routes a keypress while the folders modal owns input (the capture
+// state — Pitfall 4). D-20 REDESIGNED (verification feedback 2026-06-28): the modal
+// is a single selectable list of [folder rows + the "+ add new folder" row]. Routing
+// is selection-aware:
+//
+//   - While ConfirmingDelete() (a folder-row delete awaits confirmation): `y`
+//     confirms (confirmDeleteFolder reseeds + saves), `n` cancels, esc cancels (and
+//     KEEPS the modal open), and EVERY other key is swallowed — the confirm is modal.
+//   - esc with no pending confirm closes the modal.
+//   - up/down/tab move the selection through the N+1 rows (wrapping).
+//   - When AddRowSelected(): Enter calls AddCurrent (reseed paths + scope + save on
+//     success), and every OTHER key forwards to the add input as LITERAL path text
+//     (so `d`/`x` type a character, never a command — the delete can never fire
+//     mid-type, the D-15 focus rule, T-05-13-DEL).
+//   - On a FOLDER row: `delete` or `d` calls BeginDelete (start the y/n confirm);
+//     other keys are inert (a folder row captures no printable text).
+//
+// This OVERRIDES Phase 4 D-11's no-confirmation remove for THIS modal — deletes are
+// now explicit (BeginDelete → confirmDeleteFolder). Folder add/confirmed-remove
+// re-seed m.paths AND the D-21 scope so a later search uses the updated, re-clamped
+// scope (never a stale folder).
 func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// Delete-confirm capture: while a folder-row delete awaits y/n the confirm is
+	// modal — only y/n/esc are meaningful, every other key is swallowed (D-20).
+	if m.foldersModal.ConfirmingDelete() {
+		switch msg.String() {
+		case "y":
+			return m.confirmDeleteFolder()
+		case "n", "esc":
+			m.foldersModal.CancelDelete()
+			return m, nil
+		}
+		return m, nil // swallow everything else while confirming
+	}
+
 	switch {
 	case msg.String() == "esc":
 		m.modal = modalNone
 		return m, nil
 
-	// Tab toggles input↔list focus (D-20). Tab is non-printable, so consuming it is
-	// safe even while the add input owns text. This is the seam that makes the
-	// accidental-delete bug structurally impossible: the delete command below is
-	// reachable ONLY after the user has explicitly moved focus to the list.
-	case msg.String() == "tab":
-		m.foldersModal.ToggleFocus()
-		return m, nil
-
-	// delete is not a literal path character, so it is safe to consume as the remove
-	// command regardless of focus (D-11). When the LIST is focused, `d` and `x` are
-	// ALSO remove commands (D-20); while the INPUT is focused they fall through to the
-	// add input as literal path text. This is the D-15 focus rule applied inside the
-	// modal: a destructive command can only fire on a non-text surface.
-	case msg.String() == "delete":
-		return m.removeFolder()
-	case m.foldersModal.FocusedList() && (msg.String() == "d" || msg.String() == "x"):
-		return m.removeFolder()
-
-	// Bare arrow keys navigate the list ONLY when the list is focused (D-20); while
-	// the input is focused they forward to the add input (textinput history/cursor).
-	case m.foldersModal.FocusedList() && msg.String() == "up":
-		m.foldersModal.MoveUp()
-		return m, nil
-	case m.foldersModal.FocusedList() && msg.String() == "down":
+	// Tab/down advance the selection; up reverses — through ALL N+1 rows (D-20).
+	case msg.String() == "tab" || msg.String() == "down":
 		m.foldersModal.MoveDown()
 		return m, nil
-
-	case key.Matches(msg, m.keys.Submit):
-		if m.foldersModal.AddCurrent() {
-			m.paths = m.foldersModal.FolderPaths()
-			m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed scope (D-21)
-			return m, m.saveNow()                                     // immediate (D-11)
-		}
-		return m, nil // invalid path → inline error already set, no save
+	case msg.String() == "up":
+		m.foldersModal.MoveUp()
+		return m, nil
 	}
 
-	// Every other key (incl. Tab-suggestion-accept while the input is focused, and
-	// d/x as literal path text) goes to the add input.
-	cmd := m.foldersModal.Update(msg)
-	return m, cmd
+	// Add-row routing: Enter adds; every other key is literal path text (D-20).
+	if m.foldersModal.AddRowSelected() {
+		if key.Matches(msg, m.keys.Submit) {
+			if m.foldersModal.AddCurrent() {
+				m.paths = m.foldersModal.FolderPaths()
+				m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed + re-clamp scope (D-21)
+				return m, m.saveNow()                                     // immediate (D-11)
+			}
+			return m, nil // invalid path → inline error already set, no save
+		}
+		// d/x and any other printable key forward to the add input as LITERAL text —
+		// the delete command can NEVER fire while typing a path (T-05-13-DEL).
+		cmd := m.foldersModal.Update(msg)
+		return m, cmd
+	}
+
+	// Folder-row routing: del/d START the y/n delete confirm (D-20). Other keys are
+	// inert — a folder row captures no printable text.
+	switch msg.String() {
+	case "delete", "d":
+		m.foldersModal.BeginDelete()
+		return m, nil
+	}
+	return m, nil
 }
 
-// removeFolder removes the selected folder (D-20/D-11): it drops the cursored folder,
-// reseeds m.paths AND the searchbar scope options from the new FolderPaths() (D-21),
-// and fires an immediate (never debounced) save. It is the shared tail for the
-// delete key and the list-focused d/x remove commands.
-func (m Model) removeFolder() (tea.Model, tea.Cmd) {
-	if m.foldersModal.RemoveSelected() {
+// confirmDeleteFolder is the y-confirm tail of the D-20 delete flow: it runs
+// ConfirmDelete (which calls RemoveSelected and clears the pending state) and, on a
+// real removal, reseeds m.paths AND the searchbar scope options from the new
+// FolderPaths() (D-21 — re-clamps so no stale folder scope survives) and fires an
+// immediate (never debounced) save. A no-op removal leaves state untouched.
+func (m Model) confirmDeleteFolder() (tea.Model, tea.Cmd) {
+	if m.foldersModal.ConfirmDelete() {
 		m.paths = m.foldersModal.FolderPaths()
-		m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed scope (D-21)
+		m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed + re-clamp scope (D-21)
 		return m, m.saveNow()                                     // immediate, never debounced (D-11)
 	}
 	return m, nil
