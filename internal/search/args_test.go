@@ -67,6 +67,64 @@ func TestToggleFlags(t *testing.T) {
 	}
 }
 
+// TestReplaceActiveForcesCaseSensitive (D-32): when ReplaceActive is true the argv
+// emits -s REGARDLESS of CaseSensitive (a replace never lossily case-folds); when
+// ReplaceActive is false the existing CaseSensitive→-s/-i mapping stands.
+func TestReplaceActiveForcesCaseSensitive(t *testing.T) {
+	cases := []struct {
+		name      string
+		opts      SearchOpts
+		wantFlag  string
+		denyFlag  string
+	}{
+		{
+			name:     "replace active + case OFF → forced -s (no -i)",
+			opts:     SearchOpts{Query: "q", CaseSensitive: false, ReplaceActive: true, Paths: []string{"."}},
+			wantFlag: "-s",
+			denyFlag: "-i",
+		},
+		{
+			name:     "replace active + case ON → -s",
+			opts:     SearchOpts{Query: "q", CaseSensitive: true, ReplaceActive: true, Paths: []string{"."}},
+			wantFlag: "-s",
+			denyFlag: "-i",
+		},
+		{
+			name:     "replace INACTIVE + case OFF → -i (user control restored)",
+			opts:     SearchOpts{Query: "q", CaseSensitive: false, ReplaceActive: false, Paths: []string{"."}},
+			wantFlag: "-i",
+			denyFlag: "-s",
+		},
+		{
+			name:     "replace INACTIVE + case ON → -s",
+			opts:     SearchOpts{Query: "q", CaseSensitive: true, ReplaceActive: false, Paths: []string{"."}},
+			wantFlag: "-s",
+			denyFlag: "-i",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := BuildArgs(c.opts)
+			if !argvHas(got, c.wantFlag) {
+				t.Fatalf("argv %v missing %q (D-32)", got, c.wantFlag)
+			}
+			if argvHas(got, c.denyFlag) {
+				t.Fatalf("argv %v must NOT contain %q (D-32)", got, c.denyFlag)
+			}
+		})
+	}
+}
+
+// argvHas reports whether the argv slice contains flag.
+func argvHas(argv []string, flag string) bool {
+	for _, a := range argv {
+		if a == flag {
+			return true
+		}
+	}
+	return false
+}
+
 func TestGlobs(t *testing.T) {
 	cases := []struct {
 		name string

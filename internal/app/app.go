@@ -853,13 +853,30 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Forward every other key to the sub-focused field so `q` is literal (P2-D19).
 	// Continuous query/glob typing ARMS the debounced save (D-10) — discrete actions
 	// are never debounced, only continuous text is.
+	// D-32: capture whether a replacement was active BEFORE this keystroke so the
+	// empty<->non-empty transition (which flips the forced -s case mode) can be detected
+	// after the field updates and a search re-run armed.
+	replaceWasActive := m.searchbar.Replacement() != ""
 	typeCmd := m.searchbar.Update(msg)
 
 	// Typing in the replace field ARMS the debounced derive (D-02): the inline diff
 	// recomputes ~250ms after the last keystroke, epoch-guarded so a stale derive is
 	// dropped. The replace text is not persisted, so no save is armed here.
 	if m.searchbar.SubFocus() == panes.SubReplace {
+		// D-32: keep the case-lock render in sync with the replace field — a non-empty
+		// replacement renders the case toggle locked / auto case-sensitive; clearing it
+		// restores user control.
+		replaceActive := m.searchbar.Replacement() != ""
+		m.searchbar.SetCaseLocked(replaceActive)
 		derive := m.scheduleDerive()
+		// D-32: on the empty<->non-empty transition the forced -s case mode changes, so the
+		// LIVE match set must be refreshed — arm a search re-run (reused debounce) so the
+		// results reflect the new case mode. launchSearch reads Replacement() live, so the
+		// re-run picks up the correct -s/-i. Mid-replacement keystrokes (no transition) only
+		// re-derive, avoiding a needless rg storm.
+		if replaceActive != replaceWasActive {
+			return m, tea.Batch(typeCmd, derive, m.scheduleSearch())
+		}
 		return m, tea.Batch(typeCmd, derive)
 	}
 
@@ -1203,6 +1220,10 @@ func (m *Model) scheduleSearch() tea.Cmd {
 // replacement to an empty PerFile, so skipping the arm here is the cheaper
 // equivalent. No parallel debounce is introduced — scheduleDerive is reused verbatim.
 func (m *Model) reDeriveAfterRun() tea.Cmd {
+	// D-32: a search run terminates after a restore/apply query-swap or a launch auto-run,
+	// any of which may have changed the replacement; resync the case-lock render so a
+	// restored/cleared replacement updates the locked/auto-sensitive treatment.
+	m.searchbar.SetCaseLocked(m.searchbar.Replacement() != "")
 	if m.searchbar.Replacement() == "" {
 		return nil
 	}
@@ -1410,6 +1431,10 @@ func (m *Model) launchSearch() tea.Cmd {
 		Includes:      m.searchbar.Includes(),
 		Excludes:      m.searchbar.Excludes(),
 		Paths:         paths, // scoped to the selected folder or all (D-21)
+		// D-32: a non-empty replacement forces case-sensitive matching (-s) so a replace
+		// never lossily case-folds. Read live from Replacement() so the flag can never be
+		// lost between a derive and the search — BuildArgs emits -s whenever this is true.
+		ReplaceActive: m.searchbar.Replacement() != "",
 	}
 	args := search.BuildArgs(opts)
 	return tea.Batch(

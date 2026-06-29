@@ -28,6 +28,12 @@ type SearchOpts struct {
 	Includes      []string // each → -g <pat> (SRCH-08)
 	Excludes      []string // each → -g !<pat> (SRCH-09)
 	Paths         []string // search roots (SRCH-01; Phase 4 supplies workspace folders)
+
+	// ReplaceActive forces case-sensitive matching during a replace (D-32): whenever a
+	// non-empty replacement is active, BuildArgs emits -s REGARDLESS of CaseSensitive so a
+	// replace never lossily case-folds (a case-insensitive match would replace text whose
+	// case differs from the search term). The app sets this from Replacement() != "".
+	ReplaceActive bool
 }
 
 // BuildArgs maps SearchOpts to the exact ripgrep argv. It is PURE: no Bubble Tea,
@@ -44,8 +50,11 @@ type SearchOpts struct {
 func BuildArgs(o SearchOpts) []string {
 	a := make([]string, 0, 6+2*len(o.Includes)+2*len(o.Excludes)+len(o.Paths))
 	a = append(a, "--json")
-	if o.CaseSensitive {
-		a = append(a, "-s") // case-sensitive (SRCH-03)
+	// D-32: a replace forces case-sensitive matching — emit -s when EITHER the user
+	// toggle is on OR a replacement is active, so a replace never case-folds. The flag
+	// slot/order is unchanged (the -s/-i slot stays first after --json).
+	if o.CaseSensitive || o.ReplaceActive {
+		a = append(a, "-s") // case-sensitive (SRCH-03 / forced by replace, D-32)
 	} else {
 		a = append(a, "-i") // ignore-case (SRCH-03)
 	}

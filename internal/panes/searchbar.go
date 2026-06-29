@@ -102,6 +102,13 @@ type SearchBar struct {
 	wholeWord     bool // -w when true (SRCH-04)
 	regex         bool // regex when true, -F (fixed-strings) when false (SRCH-05)
 
+	// caseLocked renders the case toggle as locked / auto case-sensitive (D-32): the app
+	// sets it true whenever a non-empty replacement is active, since a replace forces -s
+	// (see search.BuildArgs ReplaceActive). While locked the "Aa" cell renders forced-ON
+	// with a lock marker regardless of caseSensitive, signalling the user toggle is
+	// overridden; cleared when the replacement is empty so user control returns.
+	caseLocked bool
+
 	// D-21 (amended) per-folder scope selector state. There is NO all-folders
 	// sentinel: scopeIndex is a 0-based index DIRECTLY into scopeFolders, so index i
 	// selects scopeFolders[i] and the scope is ALWAYS exactly one folder (the search
@@ -264,6 +271,15 @@ func (b SearchBar) AnyTextInputFocusedForTest() bool {
 // the focus seam shared by Tab and a mouse click on the replace row: it re-targets
 // the replace textinput so the field is immediately ready for typing.
 func (b *SearchBar) FocusReplace() { b.setSubFocus(SubReplace) }
+
+// SetCaseLocked sets the case-lock render state (D-32). The app sets it to
+// (Replacement() != "") whenever the replace text changes, so while replacing the case
+// toggle reads as locked / auto case-sensitive and reverts to user control when cleared.
+func (b *SearchBar) SetCaseLocked(v bool) { b.caseLocked = v }
+
+// CaseLocked reports whether the case toggle is currently rendered locked / auto
+// case-sensitive (D-32) — true while a non-empty replacement forces -s.
+func (b SearchBar) CaseLocked() bool { return b.caseLocked }
 
 // ToggleCase flips the case-sensitive toggle (SRCH-03).
 func (b *SearchBar) ToggleCase() { b.caseSensitive = !b.caseSensitive }
@@ -464,10 +480,13 @@ func (b SearchBar) scopeRowView() string {
 
 // toggleBarView renders the 1-row option toggle bar: Aa (case) · W (word) · .*
 // (regex). Each toggle uses ActiveToggle (cyan+bold) when ON else InactiveToggle
-// (muted+faint) (P2-D06). The labels are exactly "Aa"/"W"/".*" (UI-SPEC).
+// (muted+faint) (P2-D06). The labels are exactly "Aa"/"W"/".*" (UI-SPEC). D-32: while
+// caseLocked (a non-empty replacement forces -s) the case cell renders LOCKED — forced
+// ON via ActiveToggle plus a faint lock marker — regardless of the user toggle, so the
+// user sees the case mode is auto case-sensitive while replacing.
 func (b SearchBar) toggleBarView() string {
 	cells := []string{
-		b.toggleCell("Aa", b.caseSensitive),
+		b.caseCell(),
 		b.toggleCell("W", b.wholeWord),
 		b.toggleCell(".*", b.regex),
 	}
@@ -476,6 +495,17 @@ func (b SearchBar) toggleBarView() string {
 		lipgloss.Top,
 		cells[0], " ", cells[1], " ", cells[2],
 	)
+}
+
+// caseCell renders the case ("Aa") toggle cell (D-32): while caseLocked it is forced ON
+// (ActiveToggle) with a faint lock marker so it reads as auto case-sensitive regardless
+// of the user toggle; otherwise it falls back to the normal on/off toggleCell render.
+// Color comes ONLY from the injected styles (SC-5).
+func (b SearchBar) caseCell() string {
+	if b.caseLocked {
+		return b.styles.ActiveToggle.Render("Aa") + b.styles.Banner.Render("🔒")
+	}
+	return b.toggleCell("Aa", b.caseSensitive)
 }
 
 // toggleCell styles a single toggle label by its on/off state (P2-D06). Color is
