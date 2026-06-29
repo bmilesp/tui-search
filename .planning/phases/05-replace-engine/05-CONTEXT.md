@@ -305,8 +305,11 @@ preservation).
 
 ### Quit Persistence & Hotkey Cleanup (folded in via verification feedback 2026-06-26)
 > Planned as plan **05-11**.
-- **D-28:** **Quit-safe persistence + restore-and-auto-run.** On **quit (`Ctrl+C` OR
-  `q`)** the app **flushes a final synchronous save** of the persisted workspace state
+- **D-28:** **Quit-safe persistence + restore-and-auto-run.** **AMENDED (verification
+  feedback 2026-06-29):** quit is **`Ctrl+C` ONLY** — the bare **`q` quit binding is
+  REMOVED** (so `q` types literally in inputs and is free elsewhere), and the help bar
+  shows **`ctrl+c quit`** (not `q quit`). On **quit (`Ctrl+C`)** the app
+  **flushes a final synchronous save** of the persisted workspace state
   so nothing is lost to the ~250ms autosave debounce. Persisted set: **folder scope
   (D-21), query, and the replace-field text.** On **launch**, these are restored AND
   the app **auto-runs the search** so results repopulate — and, when the restored
