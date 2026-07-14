@@ -746,6 +746,9 @@ func TestApplySwapsQueryAndReRunsFullProgram(t *testing.T) {
 	// derive the inline diff so Ctrl+R has an included batch.
 	m := New(theme.NewStyles(theme.Miami1984()), workspace.Workspace{Folders: []string{dir}}, dir, false)
 	m.startSearchFn = func(_ context.Context, _ int, _ []string) tea.Cmd { return nil }
+	// The app launches in explorer view (D-01); this test asserts the results/diff render,
+	// so observe results view exactly as typing a query would auto-switch (D-02).
+	m.viewMode = viewResults
 	m.results.Reset()
 	m.results.AddBegin(file)
 	m.results.AddMatches([]search.Match{{Path: file, LineNumber: 1, Line: "foo bar baz", Submatches: []search.ByteRange{{Start: 4, End: 7}}}})

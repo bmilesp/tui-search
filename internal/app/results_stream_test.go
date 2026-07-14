@@ -51,8 +51,14 @@ func (d *driver) pump(ch chan tea.Msg) {
 func (d *driver) view() string { return d.m.View().Content }
 
 // setQuery seeds the query field so a subsequent Enter actually launches a run
-// (Submit now guards the empty query — WR-04).
-func (d *driver) setQuery(q string) { d.m.searchbar.SetQuery(q) }
+// (Submit now guards the empty query — WR-04). It also forces the results view, exactly
+// as typing a query does in the live UI (D-02): the app launches in explorer view (D-01),
+// so a test that seeds a query directly must mirror the typing→results auto-switch to
+// observe the streamed results in View().
+func (d *driver) setQuery(q string) {
+	d.m.searchbar.SetQuery(q)
+	d.m.viewMode = viewResults
+}
 
 // cannedChannel pre-fills a bounded channel with an epoch-stamped two-file
 // stream terminated by a summary, then returns it ready for the pump.

@@ -21,6 +21,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 
+	"tui-search/internal/explorer"
 	"tui-search/internal/panes"
 	"tui-search/internal/preview"
 	"tui-search/internal/replace"
@@ -83,6 +84,16 @@ const (
 	FocusResults
 	FocusPreview
 	focusCount // sentinel — number of focusable panes
+)
+
+// viewMode selects which model paints the left-bottom region — the file-explorer
+// tree or the search results — a SECOND render mode of the SAME box (no new pane,
+// D-09). The app launches in viewExplorer (D-01); Ctrl+E toggles it focus-
+// independently (D-03) and typing a query forces viewResults (D-02). It is session-
+// scoped and is NEVER persisted to the workspace file (D-04).
+const (
+	viewExplorer = iota // the file-explorer tree owns the bottom-left region (launch default)
+	viewResults         // the search results list owns the bottom-left region
 )
 
 // Next advances focus to the following pane, wrapping around.
@@ -199,6 +210,11 @@ type Model struct {
 	// Tests inject a spy so the open path is asserted with NO real process launched
 	// (T-05-13-OPEN), mirroring startSearchFn/saveFn/applyFn/restoreFn.
 	openFileFn func(path string) error
+
+	// Phase 5.1 file-explorer slice.
+	viewMode  int        // viewExplorer | viewResults — which model paints the bottom-left region (D-01/D-03)
+	tree      panes.Tree // the file-explorer tree, the second render mode of the results region (no new pane)
+	treeEpoch int        // bumped on every re-root (reRootTree); a DirListedMsg with a stale epoch is dropped (D-08)
 }
 
 // confirmOpen reports whether the Confirm Replace modal currently owns input.
@@ -263,6 +279,14 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 	// discipline as the folders modal; the app populates its summary on replace-all.
 	cm := panes.NewConfirmModal(s)
 
+	// Phase 5.1: seed the file-explorer tree at the selected scope so the app launches
+	// painting the tree (D-01). SetRoot reads the SAME ScopePath() the search scope uses,
+	// with the empty-workspace ("") case rendering the add-a-folder prompt (D-04). The
+	// treeEpoch is bumped to 1 so a re-root's stale-drop guard has a non-zero baseline —
+	// Task 2 folds these two lines into the centralized reRootTree() helper (D-05).
+	tree := panes.NewTree(s)
+	tree.SetRoot(sb.ScopePath())
+
 	// Surface the corrupt-config notice on the status line (D-09); rendered in the
 	// AccentCyan warning style above the help bar by the View code (OQ-3).
 	var status string
@@ -317,6 +341,12 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		// D-33: the ctrl+o opener seam defaults to the real OS opener (detached, argv-safe).
 		// Tests override it with a spy so no real process launches.
 		openFileFn: openInSystemApp,
+
+		// Phase 5.1: launch in explorer view (D-01) with the tree seeded above; treeEpoch=1
+		// is the initial re-root generation (Task 2's reRootTree() replaces this inline seed).
+		viewMode:  viewExplorer,
+		tree:      tree,
+		treeEpoch: 1,
 	}
 }
 
@@ -464,6 +494,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.preview.SetError(msg)
 		return m, nil
 
+	// --- File-explorer directory listing (epoch-drop guard FIRST, mirrors search) ----
+	case explorer.DirListedMsg:
+		if msg.Epoch != m.treeEpoch {
+			return m, nil // a re-root bumped treeEpoch — this listing is for a stale root (D-08 / Pitfall 5)
+		}
+		if msg.Err != "" {
+			// rg exit 2 (e.g. permission denied) → mark the dir's error row so View renders
+			// the "(permission denied)" status line beneath it (Plan 02 render path).
+			m.tree.SetDirError(msg.Path, msg.Epoch)
+			return m, nil
+		}
+		// Insert the lazily-listed children under the still-expanded parent; the Tree
+		// additionally ignores an insert whose parent is gone/collapsed (D-08).
+		m.tree.InsertChildren(msg.Path, msg.Entries, msg.Epoch)
+		return m, nil
+
 	// --- Workspace save messages (token-drop guard mirrors searchEpoch) -------
 	case saveDebounceMsg:
 		if msg.token != m.saveToken {
@@ -595,6 +641,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		m.results.SetSpinner(m.spinner.View())
+		m.tree.SetSpinner(m.spinner.View()) // feed the same frame to the tree's loading rows (D-08)
 		return m, cmd
 
 	case tea.KeyPressMsg:
@@ -1502,6 +1549,7 @@ func (m *Model) launchSearch() tea.Cmd {
 	m.inFlight = true
 	m.results.Reset()
 	m.results.SetSpinner(m.spinner.View())
+	m.tree.SetSpinner(m.spinner.View()) // keep the tree's loading indicator in sync (D-08)
 
 	opts := search.SearchOpts{
 		Query:         m.searchbar.Query(),
@@ -1560,6 +1608,11 @@ func (m *Model) relayout() {
 	m.searchbar.SetHeight(searchInnerH)
 	m.results.SetWidth(leftInner)
 	m.results.SetHeight(resultsInnerH)
+	// The tree is the SECOND render mode of the SAME bottom-left region (D-09), so it
+	// gets the identical inner dimensions as the results list — otherwise the tree View
+	// would paint at zero width when viewMode==viewExplorer.
+	m.tree.SetWidth(leftInner)
+	m.tree.SetHeight(resultsInnerH)
 	m.preview.SetWidth(lay.RightInnerWidth)
 	m.preview.SetHeight(lay.BodyInnerHeight)
 	// Stash the preview's inner dims so a later open's load Cmd knows the
@@ -1589,10 +1642,17 @@ func (m Model) View() tea.View {
 	if lay.TooSmall {
 		content = m.styles.Base.Render("Terminal too small — resize to at least 60×15.")
 	} else {
+		// D-09: the search-bar row above is IDENTICAL in both view modes — only the
+		// bottom-left region branches between the tree and the results list (no new pane,
+		// no layout change). The searchbar.View arg is left untouched.
+		bottomRegion := m.results.View(m.focus == FocusResults)
+		if m.viewMode == viewExplorer {
+			bottomRegion = m.tree.View(m.focus == FocusResults)
+		}
 		leftCol := lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.searchbar.View(m.focus == FocusSearchBar),
-			m.results.View(m.focus == FocusResults),
+			bottomRegion,
 		)
 		body := lipgloss.JoinHorizontal(
 			lipgloss.Top,
