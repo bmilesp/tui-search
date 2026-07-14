@@ -1,7 +1,10 @@
 package panes
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/explorer"
 	"tui-search/internal/theme"
@@ -159,5 +162,137 @@ func TestTreeSelectBodyRow(t *testing.T) {
 	tr.SelectBodyRow(999)
 	if p, _, ok := tr.Selected(); !ok || p != "/root/a.go" {
 		t.Fatalf("SelectBodyRow(999) should clamp to the last row /root/a.go; got %q ok=%v", p, ok)
+	}
+}
+
+// --- Task 3: render (glyphs, indent, states, sanitization) ------------------
+
+// plainView strips the styling escapes from a rendered View so content, glyph, and
+// indent assertions read against the raw text the user sees.
+func plainView(tr Tree, focused bool) string {
+	return ansi.Strip(tr.View(focused))
+}
+
+// TestTreeRender pins the glyph/indent/style contract: expanded/collapsed dir
+// carets with a trailing slash, the two-space file prefix, depth*2 indent, and the
+// TreeSelected/TreeDir/TreeFile style swap.
+func TestTreeRender(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("/root")
+	tr.InsertChildren("/root", []explorer.Child{{Name: "src", IsDir: true}, {Name: "a.go"}}, 0)
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "▾ root/") {
+		t.Fatalf("expanded root dir should render '▾ root/'; got:\n%s", v)
+	}
+	if !strings.Contains(v, "  ▸ src/") {
+		t.Fatalf("collapsed depth-1 dir should render '  ▸ src/' (2-cell indent + caret + slash); got:\n%s", v)
+	}
+	if !strings.Contains(v, "    a.go") {
+		t.Fatalf("depth-1 file should render '    a.go' (2-cell indent + 2-space prefix); got:\n%s", v)
+	}
+
+	// Style swap: the cursored row (root, cursor 0) is TreeSelected; the unselected
+	// dir/file rows use TreeDir/TreeFile.
+	raw := tr.View(true)
+	if !strings.Contains(raw, tr.styles.TreeSelected.Render("▾ root/")) {
+		t.Fatalf("cursored row must be styled TreeSelected")
+	}
+	if !strings.Contains(raw, tr.styles.TreeDir.Render("  ▸ src/")) {
+		t.Fatalf("unselected dir row must be styled TreeDir")
+	}
+	if !strings.Contains(raw, tr.styles.TreeFile.Render("    a.go")) {
+		t.Fatalf("unselected file row must be styled TreeFile")
+	}
+}
+
+// TestTreeRenderLoading asserts a loading dir row appends the injected spinner frame.
+func TestTreeRenderLoading(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("/root")
+	tr.InsertChildren("/root", []explorer.Child{{Name: "node_modules", IsDir: true}}, 0)
+	tr.SetSpinner("⠙")
+	if _, _, ok := tr.Expand(1); !ok {
+		t.Fatalf("expand node_modules")
+	}
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "node_modules/") {
+		t.Fatalf("want dir label; got:\n%s", v)
+	}
+	if !strings.Contains(v, "⠙") {
+		t.Fatalf("loading dir row should append the spinner frame; got:\n%s", v)
+	}
+}
+
+// TestTreeRenderEmptyDir asserts an expanded dir with no children shows "(empty)".
+func TestTreeRenderEmptyDir(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("/root")
+	tr.InsertChildren("/root", []explorer.Child{{Name: "empty", IsDir: true}}, 0)
+	_, token, _ := tr.Expand(1)
+	tr.InsertChildren("/root/empty", nil, token) // finished read, zero entries
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "(empty)") {
+		t.Fatalf("expanded empty dir should render '(empty)'; got:\n%s", v)
+	}
+}
+
+// TestTreeRenderPermission asserts an errored dir shows "(permission denied)".
+func TestTreeRenderPermission(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("/root")
+	tr.InsertChildren("/root", []explorer.Child{{Name: "secret", IsDir: true}}, 0)
+	_, token, _ := tr.Expand(1)
+	tr.SetDirError("/root/secret", token)
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "(permission denied)") {
+		t.Fatalf("errored dir should render '(permission denied)'; got:\n%s", v)
+	}
+}
+
+// TestTreeMissingRoot asserts the missing-root notice points at the ctrl+f recovery.
+func TestTreeMissingRoot(t *testing.T) {
+	tr := newTree(t)
+	tr.SetMissingRoot("/gone")
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "folder missing") {
+		t.Fatalf("missing root should render 'folder missing'; got:\n%s", v)
+	}
+	if !strings.Contains(v, "ctrl+f") {
+		t.Fatalf("missing-root notice must point at ctrl+f recovery; got:\n%s", v)
+	}
+}
+
+// TestTreeEmptyWorkspaceRender asserts SetRoot("") reuses the verbatim D-04 copy.
+func TestTreeEmptyWorkspaceRender(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("")
+
+	v := plainView(tr, true)
+	if !strings.Contains(v, "No folders in this workspace") {
+		t.Fatalf("empty-workspace heading must be reused verbatim; got:\n%s", v)
+	}
+	if !strings.Contains(v, "Press f to add a folder to search.") {
+		t.Fatalf("empty-workspace CTA must be reused verbatim; got:\n%s", v)
+	}
+}
+
+// TestTreeStripsControls asserts a crafted filename's ANSI escape is stripped before
+// render so it cannot emit a terminal escape (T-51-04 / V5).
+func TestTreeStripsControls(t *testing.T) {
+	tr := newTree(t)
+	tr.SetRoot("/root")
+	tr.InsertChildren("/root", []explorer.Child{{Name: "e\x1b[31mvil.go"}}, 0)
+
+	raw := tr.View(true)
+	if strings.Contains(raw, "\x1b[31m") {
+		t.Fatalf("filename's injected ANSI escape must be stripped before render")
+	}
+	if !strings.Contains(ansi.Strip(raw), "evil.go") {
+		t.Fatalf("sanitized label should read 'evil.go'; got:\n%s", ansi.Strip(raw))
 	}
 }
