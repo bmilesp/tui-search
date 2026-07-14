@@ -345,6 +345,69 @@ func (t Tree) Selected() (path string, isDir bool, ok bool) {
 	return row.path, row.isDir, true
 }
 
+// CursorRow reports the path, dir/file kind, and expanded state of the row under the
+// cursor (D-07 arrow-key routing). It mirrors Selected() but additionally exposes
+// expanded so the app can distinguish → expand (a collapsed dir) from → step-into (an
+// expanded dir), and ← collapse (an expanded dir) from ← jump-to-parent (a collapsed
+// dir or a file). ok=false when the tree is empty or the cursor is out of range.
+func (t Tree) CursorRow() (path string, isDir, expanded, ok bool) {
+	vis := t.visibleRows()
+	if t.cursor < 0 || t.cursor >= len(vis) {
+		return "", false, false, false
+	}
+	row := t.rows[vis[t.cursor]]
+	return row.path, row.isDir, row.expanded, true
+}
+
+// ExpandCursor opens the collapsed directory under the cursor (D-07 →). It sets
+// expanded+loading and STAMPS the dir's load token with epoch (the app's treeEpoch)
+// rather than an independent per-path counter, so the Update-side treeEpoch stale-drop
+// and this per-path InsertChildren/SetDirError guard share one epoch space and AGREE —
+// a re-read on every expand (D-08) is never wrongly dropped after a collapse+re-expand.
+// It returns the dir path so the app can fire explorer.ListDirCmd(epoch, path). ok=false
+// on a file row, an already-expanded dir, or an out-of-range cursor.
+func (t *Tree) ExpandCursor(epoch int) (path string, ok bool) {
+	ri, in := t.rowIndexAt(t.cursor)
+	if !in {
+		return "", false
+	}
+	row := &t.rows[ri]
+	if !row.isDir || row.expanded {
+		return "", false
+	}
+	row.expanded = true
+	row.loading = true
+	t.loadTokens[row.path] = epoch
+	t.clampCursor()
+	return row.path, true
+}
+
+// CollapseCursor closes the expanded directory under the cursor (D-07 ←), dropping its
+// subtree and re-clamping the cursor. A no-op on a file row or an already-collapsed dir.
+func (t *Tree) CollapseCursor() { t.Collapse(t.cursor) }
+
+// SelectParent moves the cursor to the nearest ancestor row — the closest preceding
+// VISIBLE row shallower than the cursor row (D-07 ← "jump to parent" on a collapsed dir
+// or a file). It is a no-op at the root (depth 0) or when the tree is empty; the parent
+// is always visible because the cursor row itself is visible.
+func (t *Tree) SelectParent() {
+	vis := t.visibleRows()
+	if t.cursor < 0 || t.cursor >= len(vis) {
+		return
+	}
+	curDepth := t.rows[vis[t.cursor]].depth
+	if curDepth == 0 {
+		return
+	}
+	for i := t.cursor - 1; i >= 0; i-- {
+		if t.rows[vis[i]].depth < curDepth {
+			t.cursor = i
+			t.clampCursor()
+			return
+		}
+	}
+}
+
 // --- Layout + render -------------------------------------------------------
 
 // View renders the bordered tree pane into the SAME left-bottom box region as the

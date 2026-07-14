@@ -836,6 +836,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleSearchBarKey(msg)
 
 	case FocusResults:
+		// D-07: while the app is in explorer view the results-pane band is the file
+		// tree, so bare ↑/↓/→/←/Enter drive the tree (VS Code semantics) and return
+		// BEFORE the results-key logic below — results-mode nav is left untouched. Bare
+		// keys are legal here: results is a non-input pane (D-15).
+		if m.viewMode == viewExplorer {
+			return m.handleTreeKey(msg)
+		}
 		switch {
 		case key.Matches(msg, m.keys.MoveDown):
 			m.results.MoveDown()
@@ -886,6 +893,77 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// flush branch at the top of handleKey; nothing else is meaningful this phase.
 		return m, nil
 	}
+}
+
+// handleTreeKey routes a bare navigation key while the file-explorer tree owns the
+// bottom-left region and the results pane is focused (D-07). It maps VS Code arrow
+// semantics onto the PURE Tree model, keeping ALL directory I/O off the Update loop:
+//   - ↑/↓ move the tree cursor one visible row.
+//   - → on a collapsed dir expands it and fires explorer.ListDirCmd stamped with
+//     treeEpoch (D-08 — the read fires on every expand); → on an expanded dir steps
+//     the cursor to its first child; → on a file is a no-op.
+//   - ← on an expanded dir collapses it; ← on a collapsed dir or a file jumps the
+//     cursor to the parent row.
+//   - Enter toggles a dir (expand fires ListDirCmd) or opens a file into the preview
+//     via openPlainFile (Task 2).
+//
+// ExpandCursor stamps the dir's load token with treeEpoch so the Update-side treeEpoch
+// stale-drop and the tree's per-path InsertChildren guard share one epoch space and
+// agree. It is reached only when viewMode==viewExplorer, so results-mode nav is
+// untouched (the caller returns before the results switch).
+func (m Model) handleTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, m.keys.MoveDown):
+		m.tree.MoveDown()
+		return m, nil
+	case key.Matches(msg, m.keys.MoveUp):
+		m.tree.MoveUp()
+		return m, nil
+
+	case msg.String() == "right":
+		_, isDir, expanded, ok := m.tree.CursorRow()
+		if !ok || !isDir {
+			return m, nil // a file (or empty tree) → → is a no-op
+		}
+		if expanded {
+			m.tree.MoveDown() // step into an already-expanded dir → its first child
+			return m, nil
+		}
+		if path, ok := m.tree.ExpandCursor(m.treeEpoch); ok {
+			return m, explorer.ListDirCmd(m.treeEpoch, path) // off-loop read on every expand (D-08)
+		}
+		return m, nil
+
+	case msg.String() == "left":
+		_, isDir, expanded, ok := m.tree.CursorRow()
+		if !ok {
+			return m, nil
+		}
+		if isDir && expanded {
+			m.tree.CollapseCursor()
+			return m, nil
+		}
+		m.tree.SelectParent() // a collapsed dir or a file → jump to the parent
+		return m, nil
+
+	case key.Matches(msg, m.keys.Submit):
+		_, isDir, expanded, ok := m.tree.CursorRow()
+		if !ok {
+			return m, nil
+		}
+		if isDir {
+			if expanded {
+				m.tree.CollapseCursor()
+				return m, nil
+			}
+			if path, ok := m.tree.ExpandCursor(m.treeEpoch); ok {
+				return m, explorer.ListDirCmd(m.treeEpoch, path)
+			}
+			return m, nil
+		}
+		return m, nil // Enter on a file opens the preview — wired in Task 2 (openPlainFile)
+	}
+	return m, nil
 }
 
 // handleSearchBarKey routes a keypress while the search bar is focused (P2-D15/16):

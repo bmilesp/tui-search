@@ -101,6 +101,9 @@ func TestResultsEnterPreviewsNotConfirm(t *testing.T) {
 	path := "/x/a.go"
 	d := newConfirmDriver(t)
 	d.seedReplaceStateSimple(path, "foo bar baz", search.ByteRange{Start: 4, End: 7})
+	// Results-pane Enter/nav is only reachable in results view (the app launches in
+	// explorer view, D-01/D-07) — in the live flow a run forces it (D-02).
+	d.m.viewMode = viewResults
 	// Cursor starts on the file header; one MoveDown lands on the match row.
 	d.step(tea.KeyPressMsg{Code: tea.KeyDown})
 

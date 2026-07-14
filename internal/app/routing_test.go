@@ -77,7 +77,8 @@ func TestHotkeysOnlyOffInput(t *testing.T) {
 	m := newRoutingModel(t)
 	seedOneMatch(&m, "/x/a.go", "alpha")
 	m.focus = FocusResults
-	m.results.MoveDown() // cursor onto the match row (0 is the file header)
+	m.viewMode = viewResults // results-pane hotkeys are only reachable in results view (D-07)
+	m.results.MoveDown()     // cursor onto the match row (0 is the file header)
 
 	// x excludes the focused match.
 	startInc := includedCount(m.results)
