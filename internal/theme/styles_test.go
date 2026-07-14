@@ -67,11 +67,13 @@ func TestNoRawHexInPanes(t *testing.T) {
 
 	hexLiteral := regexp.MustCompile(`#[0-9a-fA-F]{3,8}`)
 	var violations []string
+	scanned := make(map[string]bool)
 
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
+		scanned[e.Name()] = true
 		path := filepath.Join(panesDir, e.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -86,8 +88,41 @@ func TestNoRawHexInPanes(t *testing.T) {
 		}
 	}
 
+	// SC-5 (Plan 05.1-02): the file-explorer Tree pane (explorer.go) is subject to
+	// the same no-raw-hex guard as every other pane. It lands in Task 2; until then
+	// its absence is tolerated (the guard covers it automatically once created), but
+	// once present the scan MUST include it so a stray hex in the tree renderer can
+	// never slip past this guard.
+	if _, err := os.Stat(filepath.Join(panesDir, "explorer.go")); err == nil {
+		if !scanned["explorer.go"] {
+			t.Fatalf("SC-5 guard must scan internal/panes/explorer.go for raw hex, but it was skipped")
+		}
+	}
+
 	if len(violations) > 0 {
 		t.Fatalf("SC-5 violation — panes must consume injected Styles, not raw color:\n  %s",
 			strings.Join(violations, "\n  "))
+	}
+}
+
+// TestTreeStyles pins the three file-explorer tree row styles (SC-5): each derives
+// from an EXISTING Theme anchor, no new hex. TreeDir = AccentCyan bold (folders read
+// as the structural spine), TreeFile = FgText (plain file names), TreeSelected =
+// AccentLavender (the app-wide selection signal, matching SelectedRow).
+func TestTreeStyles(t *testing.T) {
+	tm := Miami1984()
+	s := NewStyles(tm)
+
+	if !sameColor(s.TreeDir.GetForeground(), tm.AccentCyan) {
+		t.Fatalf("TreeDir foreground = %v; want AccentCyan %v", s.TreeDir.GetForeground(), tm.AccentCyan)
+	}
+	if !s.TreeDir.GetBold() {
+		t.Fatalf("TreeDir must be bold")
+	}
+	if !sameColor(s.TreeFile.GetForeground(), tm.FgText) {
+		t.Fatalf("TreeFile foreground = %v; want FgText %v", s.TreeFile.GetForeground(), tm.FgText)
+	}
+	if !sameColor(s.TreeSelected.GetForeground(), tm.AccentLavender) {
+		t.Fatalf("TreeSelected foreground = %v; want AccentLavender %v", s.TreeSelected.GetForeground(), tm.AccentLavender)
 	}
 }
