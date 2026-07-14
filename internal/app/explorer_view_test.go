@@ -152,6 +152,43 @@ func TestQueryClearedInExplorerIsNoOp(t *testing.T) {
 	}
 }
 
+// TestBackspaceOnEmptyQueryKeepsExplorer (05.1-04 checkpoint defect): the query→view rule
+// is STATELESS on every query-field edit — query empty after the edit ⇒ explorer, non-empty
+// ⇒ results. The prior implementation only switched to explorer on the non-empty→empty
+// TRANSITION, so an EXTRA backspace on an already-empty query (empty→empty) fell through to
+// the results branch and bounced the view back to results. This asserts that ANY number of
+// backspaces on an empty query keeps (or returns to) the explorer view.
+func TestBackspaceOnEmptyQueryKeepsExplorer(t *testing.T) {
+	m := newRoutingModel(t) // rooted at "." (the single workspace folder)
+	m.focus = FocusSearchBar
+	m.searchbar.SetSubFocusForTest(panes.SubQuery)
+
+	// Seed a one-char query and force the results view — the state D-02 typing produces.
+	m.searchbar.SetQuery("f")
+	m.viewMode = viewResults
+
+	// First backspace clears the query (non-empty→empty) → auto-switch to explorer.
+	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.searchbar.Query() != "" {
+		t.Fatalf("precondition: backspace should clear the one-char query; got %q", m.searchbar.Query())
+	}
+	if m.viewMode != viewExplorer {
+		t.Fatalf("clearing the query must auto-switch to explorer; got viewMode=%d", m.viewMode)
+	}
+
+	// Every SUBSEQUENT backspace on the already-empty query (empty→empty) must KEEP the
+	// explorer view — the reported defect bounced it back to results on the extra keypress.
+	for i := 0; i < 5; i++ {
+		m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		if m.searchbar.Query() != "" {
+			t.Fatalf("query must stay empty after extra backspace #%d; got %q", i+1, m.searchbar.Query())
+		}
+		if m.viewMode != viewExplorer {
+			t.Fatalf("extra backspace #%d on an empty query must keep the explorer view; got viewMode=%d", i+1, m.viewMode)
+		}
+	}
+}
+
 // TestToggleViewOnly (D-04): a Ctrl+E round-trip is view-only — the results rows/cursor
 // AND the tree's expansion/selection are all preserved (nothing recomputed or cleared).
 func TestToggleViewOnly(t *testing.T) {
