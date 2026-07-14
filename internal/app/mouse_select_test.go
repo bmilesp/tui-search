@@ -42,6 +42,7 @@ const resultsContentTopY = searchBarHeight + 2
 // results cursor to that row AND focuses the results pane (D-16 amended).
 func TestClickSelectsResultsRow(t *testing.T) {
 	m := newRoutingModel(t)
+	m.viewMode = viewResults // results-mode click hit-tests the results list (D-07/D-16)
 	seedResultsGroup(&m, "/x/a.go", 5)
 
 	// Body row 0 is the file header; body row 1 is the first match (line 1); body
@@ -66,6 +67,7 @@ func TestClickSelectsResultsRow(t *testing.T) {
 // non-nil load Cmd, exactly as keyboard Enter does.
 func TestClickMatchRowDrivesPreview(t *testing.T) {
 	m := newRoutingModel(t)
+	m.viewMode = viewResults // results-mode click drives the results preview (D-07/D-16)
 	seedResultsGroup(&m, "/x/a.go", 5)
 
 	mm, cmd := m.handleMouse(mouseClick(5, resultsContentTopY+2)) // body row 2 → match line 2
@@ -114,6 +116,7 @@ func TestClickRespectsScrollOffset(t *testing.T) {
 // not crash and does not select an invalid index — it clamps to the last row.
 func TestClickBelowRowsInert(t *testing.T) {
 	m := newRoutingModel(t)
+	m.viewMode = viewResults // results-mode click hit-tests the results list (D-07/D-16)
 	seedResultsGroup(&m, "/x/a.go", 3) // header + 3 matches = 4 visible rows
 
 	// Click far below the last rendered row but still inside the results band.

@@ -108,6 +108,7 @@ func TestClickFocusesReplaceRow(t *testing.T) {
 // event outside the results band is a no-op.
 func TestWheelScroll(t *testing.T) {
 	m := newRoutingModel(t)
+	m.viewMode = viewResults // results-mode wheel scrolls the results list (D-07/D-12)
 	// Seed a file group with several match rows so the cursor has room to move.
 	m.results.Reset()
 	m.results.AddBegin("/x/a.go")

@@ -41,6 +41,15 @@ const (
 // body-row offset is e.Y - resultsBodyTopY (clamped at 0 for the border/header).
 const resultsBodyTopY = searchBarHeight + 2
 
+// treeBodyTopY is the frame Y of the FIRST body row of the file-explorer tree (D-16 /
+// D-12 — click-to-select in explorer view). Unlike the results pane the tree has NO
+// count header (Tree.renderBody starts at the first row after the box border), so its
+// body sits ONE row higher than the results body: the search-bar band occupies rows
+// [0, searchBarHeight), the tree box's top border is the next row (searchBarHeight),
+// and the first virtualized tree row is searchBarHeight+1. An explorer-zone click's
+// body-row offset is e.Y - treeBodyTopY (clamped at 0 for the border row).
+const treeBodyTopY = searchBarHeight + 1
+
 // paneAt is the PURE mouse hit-test (D-16 / T-05-11): it maps a zero-based cell
 // coordinate (x,y) onto the 3-pane layout using the SAME computeLayout geometry the
 // render uses, so a click can never focus a pane the user did not visibly click.
@@ -104,6 +113,25 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = FocusSearchBar
 			return m, nil
 		case zoneResults:
+			// D-12/D-16: in EXPLORER view the results band is the file tree, so a click
+			// hit-tests the tree instead of the results list. Map the click's frame-Y to a
+			// 0-based tree body-row offset (treeBodyTopY — the tree has no count header, so
+			// its body sits one row higher than the results body), select that row, and focus
+			// the pane. A click on a FILE row opens the plain on-disk file (openPlainFile,
+			// D-11); a click on a DIR row selects/focuses only. Results-mode click behavior
+			// below is untouched.
+			if m.viewMode == viewExplorer {
+				bodyRow := e.Y - treeBodyTopY
+				if bodyRow < 0 {
+					bodyRow = 0
+				}
+				m.tree.SelectBodyRow(bodyRow)
+				m.focus = FocusResults
+				if path, isDir, ok := m.tree.Selected(); ok && !isDir {
+					return m.openPlainFile(path)
+				}
+				return m, nil
+			}
 			// D-16 AMENDED: a click in the results band SELECTS the clicked row in
 			// addition to focusing the pane. Map the click's frame-Y to a 0-based body-row
 			// offset: the search-bar band (searchBarHeight rows) sits on top, then the
@@ -136,6 +164,21 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)
 		switch zone {
 		case zoneResults:
+			// D-12: in EXPLORER view the wheel scrolls the TREE cursor by wheelStep rows;
+			// in results view it scrolls the results cursor (unchanged).
+			if m.viewMode == viewExplorer {
+				switch e.Button {
+				case tea.MouseWheelDown:
+					for i := 0; i < wheelStep; i++ {
+						m.tree.MoveDown()
+					}
+				case tea.MouseWheelUp:
+					for i := 0; i < wheelStep; i++ {
+						m.tree.MoveUp()
+					}
+				}
+				return m, nil
+			}
 			// Wheel over the results list scrolls the results cursor by wheelStep rows.
 			switch e.Button {
 			case tea.MouseWheelDown:
