@@ -69,6 +69,89 @@ func TestViewModeToggle(t *testing.T) {
 	}
 }
 
+// TestQueryClearedReturnsToExplorer (symmetric counterpart to D-02): D-02 auto-switches
+// to the results view when the user types a query; the reverse must also hold — when the
+// query transitions from non-empty to EMPTY via editing the query field (deleting the last
+// character), the view auto-switches BACK to the explorer tree. Deleting to a still-non-empty
+// query must NOT switch (that would fight D-02's typing→results rule), and the auto-switch is
+// view-only: it must preserve BOTH the results and tree state (D-04).
+func TestQueryClearedReturnsToExplorer(t *testing.T) {
+	m := newRoutingModel(t) // rooted at "." (the single workspace folder)
+	m.focus = FocusSearchBar
+	m.searchbar.SetSubFocusForTest(panes.SubQuery)
+
+	// Seed a two-char query and force the results view — the state D-02 typing produces.
+	m.searchbar.SetQuery("fo")
+	m.viewMode = viewResults
+
+	// Seed results + tree state so the auto-switch can be asserted to preserve both (D-04).
+	seedOneMatch(&m, "/x/a.go", "foo")
+	m.results.MoveDown()
+	selBefore, okBefore := m.results.SelectedMatch()
+	if !okBefore {
+		t.Fatalf("precondition: a results row must be selected")
+	}
+	m.tree.InsertChildren(".", []explorer.Child{{Name: "sub", IsDir: true}}, m.treeEpoch)
+	m.tree.MoveDown() // cursor from root onto the first child ("sub")
+	treePathBefore, treeDirBefore, treeOKBefore := m.tree.Selected()
+	if !treeOKBefore {
+		t.Fatalf("precondition: a tree row must be selected after seeding children")
+	}
+
+	// First backspace: query "fo" → "f" (still non-empty). Must NOT switch views (D-02 stands).
+	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.searchbar.Query() != "f" {
+		t.Fatalf("precondition: first backspace should leave query %q; got %q", "f", m.searchbar.Query())
+	}
+	if m.viewMode != viewResults {
+		t.Fatalf("deleting to a still-non-empty query must NOT switch views (stays results); got viewMode=%d", m.viewMode)
+	}
+
+	// Second backspace: query "f" → "" (empty). Must auto-switch back to the explorer view.
+	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.searchbar.Query() != "" {
+		t.Fatalf("precondition: second backspace should clear the query; got %q", m.searchbar.Query())
+	}
+	if m.viewMode != viewExplorer {
+		t.Fatalf("clearing the query (non-empty→empty) must auto-switch back to explorer; got viewMode=%d", m.viewMode)
+	}
+
+	// State preservation (D-04): the auto-switch is view-only — results selection survives.
+	selAfter, okAfter := m.results.SelectedMatch()
+	if okBefore != okAfter || selBefore.Path != selAfter.Path || selBefore.LineNumber != selAfter.LineNumber {
+		t.Fatalf("results state must survive the query-cleared auto-switch (D-04): before=%q after=%q",
+			selBefore.Path, selAfter.Path)
+	}
+	// ... and the tree expansion/selection survives too.
+	treePathAfter, treeDirAfter, treeOKAfter := m.tree.Selected()
+	if treeOKBefore != treeOKAfter || treePathBefore != treePathAfter || treeDirBefore != treeDirAfter {
+		t.Fatalf("tree state must survive the query-cleared auto-switch (D-04): before=%q after=%q",
+			treePathBefore, treePathAfter)
+	}
+}
+
+// TestQueryClearedInExplorerIsNoOp: when the tree is ALREADY the active view, an empty-query
+// edit is a no-op — the auto-switch must not fight a manual Ctrl+E back to the explorer, nor
+// toggle anything. Editing the (already empty) query while in explorer view stays in explorer.
+func TestQueryClearedInExplorerIsNoOp(t *testing.T) {
+	m := newRoutingModel(t)
+	m.focus = FocusSearchBar
+	m.searchbar.SetSubFocusForTest(panes.SubQuery)
+
+	// Single-char query, but already in explorer view (e.g. the user pressed Ctrl+E back).
+	m.searchbar.SetQuery("f")
+	m.viewMode = viewExplorer
+
+	// Backspace to empty while in explorer: a no-op — the view stays explorer.
+	m = stepKey(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.searchbar.Query() != "" {
+		t.Fatalf("precondition: backspace should clear the one-char query; got %q", m.searchbar.Query())
+	}
+	if m.viewMode != viewExplorer {
+		t.Fatalf("an empty-query edit while already in explorer must be a no-op; got viewMode=%d", m.viewMode)
+	}
+}
+
 // TestToggleViewOnly (D-04): a Ctrl+E round-trip is view-only — the results rows/cursor
 // AND the tree's expansion/selection are all preserved (nothing recomputed or cleared).
 func TestToggleViewOnly(t *testing.T) {
