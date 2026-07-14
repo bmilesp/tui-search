@@ -60,6 +60,18 @@ type Styles struct {
 	// focused/selected header still reads while keeping the D-19 band.
 	FileHeader         lipgloss.Style
 	FileHeaderSelected lipgloss.Style
+
+	// Phase 5.1 (file-explorer) tree row roles. Each derives from an EXISTING Theme
+	// anchor (no new palette hex — SC-5) so the explorer pane consumes injected
+	// styles only and TestNoRawHexInPanes stays green. TreeDir = AccentCyan bold
+	// (folders read as the tree's structural spine); TreeFile = FgText (plain file
+	// names); TreeSelected = AccentLavender (the app-wide selection signal, matching
+	// SelectedRow/focused-border convention). The pane reuses Spinner (in-flight dir
+	// read), Banner (empty/missing status), and Missing (permission/error) — no new
+	// fields for those.
+	TreeDir      lipgloss.Style // dir label: AccentCyan bold
+	TreeFile     lipgloss.Style // file label: FgText
+	TreeSelected lipgloss.Style // cursored tree row: AccentLavender fg
 }
 
 // Theme returns the palette these Styles were derived from, so consumers that
@@ -136,6 +148,11 @@ func NewStyles(t Theme) Styles {
 		// variant swaps in the lavender accent foreground over the same surface.
 		FileHeader:         lipgloss.NewStyle().Foreground(t.FgText).Background(t.BorderMuted).Bold(true),
 		FileHeaderSelected: lipgloss.NewStyle().Foreground(t.AccentLavender).Background(t.BorderMuted).Bold(true),
+
+		// Phase 5.1 tree roles — one anchor → one style, no new colors (SC-5).
+		TreeDir:      base.Foreground(t.AccentCyan).Bold(true), // dir label (structural spine)
+		TreeFile:     base.Foreground(t.FgText),                // file label
+		TreeSelected: base.Foreground(t.AccentLavender),        // cursored row (selection signal)
 	}
 }
 
