@@ -344,8 +344,10 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		tree:     tree,
 	}
 	// Centralized re-root seeds the tree at the launch scope (D-05): SetRoot(ScopePath())
-	// + treeEpoch bump, the SAME helper every scope-mutating site calls.
-	m.reRootTree()
+	// + treeEpoch bump, the SAME helper every scope-mutating site calls. New cannot
+	// dispatch a Cmd, so the returned launch-listing Cmd is discarded here and re-fired by
+	// Init() (which runs immediately after New) — that is where the root listing launches.
+	_ = m.reRootTree()
 	return m
 }
 
@@ -361,9 +363,23 @@ func (m Model) SelectedResult() (search.Match, bool) { return m.selected, m.hasS
 // add-a-folder prompt (D-04 parity). It touches ONLY the tree — the search-bar layout and
 // sub-focus cycle are untouched (D-09). It is called at launch (New) and after every scope
 // mutation: CycleScope, AddCurrent, and confirmDeleteFolder.
-func (m *Model) reRootTree() {
-	m.tree.SetRoot(m.searchbar.ScopePath())
+//
+// DEFECT FIX (05.1-04 checkpoint): SetRoot only seeds the (expanded) root ROW — it
+// lists NOTHING. It must ALSO dispatch the off-loop root listing so the scoped folder's
+// children load immediately, exactly as an expand does (handleTreeKey → ListDirCmd).
+// Without this the tree launched (and re-rooted on every scope change) showing only an
+// empty expanded root until the user manually re-expanded — the reported bug. An empty
+// ScopePath (no folders) has nothing to list; it returns nil so the D-04 add-a-folder
+// prompt renders. reRootTree therefore returns the tea.Cmd its callers must dispatch;
+// New() discards it (New cannot dispatch — Init() fires the launch listing instead).
+func (m *Model) reRootTree() tea.Cmd {
+	root := m.searchbar.ScopePath()
+	m.tree.SetRoot(root)
 	m.treeEpoch++
+	if root == "" {
+		return nil
+	}
+	return explorer.ListDirCmd(m.treeEpoch, root)
 }
 
 // openPlainFile opens path into the preview from the TOP of the file with normal
@@ -426,10 +442,20 @@ func (m Model) selectAndLoad(sel search.Match) (tea.Model, tea.Cmd) {
 // (the one-engine discipline, see SummaryMsg in Update). An EMPTY restored query →
 // nil (no full-tree scan), regardless of whether a replace text was restored.
 func (m Model) Init() tea.Cmd {
-	if len(m.paths) > 0 && m.searchbar.Query() != "" {
-		return m.launchSearch()
+	var cmds []tea.Cmd
+	// DEFECT FIX (05.1-04 checkpoint): dispatch the launch directory listing so the
+	// explorer paints the scoped folder's children immediately (the app launches in
+	// explorer view, D-01). New()'s reRootTree already SetRoot + bumped treeEpoch to its
+	// launch generation but could not dispatch a Cmd — fire the matching listing here so
+	// selecting a folder lists its files even with an empty query. An empty scope (no
+	// folders) lists nothing; the D-04 add-a-folder prompt renders instead.
+	if root := m.searchbar.ScopePath(); root != "" {
+		cmds = append(cmds, explorer.ListDirCmd(m.treeEpoch, root))
 	}
-	return nil
+	if len(m.paths) > 0 && m.searchbar.Query() != "" {
+		cmds = append(cmds, m.launchSearch())
+	}
+	return tea.Batch(cmds...)
 }
 
 // Update implements tea.Model. It handles window resize, focus cycling, the
@@ -1048,8 +1074,8 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.CycleScope),
 			key.Matches(msg, m.keys.ExpandCollapse) && (msg.String() == "left" || msg.String() == "right"):
 			m.searchbar.CycleScope()
-			m.reRootTree() // keep the tree root in lockstep with the scope selector (D-05)
-			return m, m.toggleChangeCmd()
+			treeCmd := m.reRootTree() // re-root + dispatch the new scope's listing (D-05)
+			return m, tea.Batch(m.toggleChangeCmd(), treeCmd)
 		}
 	}
 
@@ -1299,8 +1325,8 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.foldersModal.AddCurrent() {
 				m.paths = m.foldersModal.FolderPaths()
 				m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed + re-clamp scope (D-21)
-				m.reRootTree()                                            // re-root the tree to the resulting scope (D-05)
-				return m, m.saveNow()                                     // immediate (D-11)
+				treeCmd := m.reRootTree()                                 // re-root + list the resulting scope (D-05)
+				return m, tea.Batch(m.saveNow(), treeCmd)                 // immediate save (D-11) + tree listing
 			}
 			return m, nil // invalid path → inline error already set, no save
 		}
@@ -1329,8 +1355,8 @@ func (m Model) confirmDeleteFolder() (tea.Model, tea.Cmd) {
 	if m.foldersModal.ConfirmDelete() {
 		m.paths = m.foldersModal.FolderPaths()
 		m.searchbar.SetScopeFolders(m.foldersModal.FolderPaths()) // reseed + re-clamp scope (D-21)
-		m.reRootTree()                                            // re-root the tree to the resulting scope (D-05)
-		return m, m.saveNow()                                     // immediate, never debounced (D-11)
+		treeCmd := m.reRootTree()                                 // re-root + list the resulting scope (D-05)
+		return m, tea.Batch(m.saveNow(), treeCmd)                 // immediate save (D-11) + tree listing
 	}
 	return m, nil
 }
