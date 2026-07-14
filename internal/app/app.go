@@ -778,6 +778,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openSelected()
 	}
 
+	// Ctrl+E — toggle the bottom-left region between the file-explorer tree and the search
+	// results (D-03). Focus-INDEPENDENT and matched via isCtrlChord (Mod&ModCtrl && Code=='e')
+	// BEFORE any input forwarding, in the SAME cluster as ctrl+f/r/z/o, so a focused textinput
+	// never swallows it as literal text on the D-23 stray-Text encodings (T-51-06). It is a
+	// PURE state flip — nothing in the results or tree is recomputed or cleared, so both views'
+	// state survives the round-trip (D-04). Placed after the modal-capture switch (an open modal
+	// still owns input) and before the pane-cycle switch.
+	if isCtrlChord(msg, 'e') {
+		if m.viewMode == viewExplorer {
+			m.viewMode = viewResults
+		} else {
+			m.viewMode = viewExplorer
+		}
+		return m, nil
+	}
+
 	// D-01 AMENDED: the replace row is PERMANENT — there is no reveal/toggle key. The
 	// field is always present under the query and is reached purely by sub-focus
 	// navigation (Tab/↓ cycle: query→replace→include→exclude→toggles) or a mouse
@@ -982,6 +998,10 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// an empty/whitespace query never reaches rg (T-05-28); arming a tick for an empty
 	// query is harmless — the tick's afterControlChange short-circuits before launch.
 	if m.searchbar.SubFocus() == panes.SubQuery || onGlobField(m.searchbar.SubFocus()) {
+		// D-02: typing a query/glob forces the results view so the live results are visible
+		// (the app launches in explorer view, D-01). Editing globs/toggles while a query
+		// exists likewise keeps the results view — a pure state set, no recompute.
+		m.viewMode = viewResults
 		searchCmd := m.scheduleSearch()
 		return m, tea.Batch(typeCmd, searchCmd, save)
 	}
