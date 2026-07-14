@@ -2,10 +2,19 @@ package panes
 
 import (
 	"path/filepath"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"tui-search/internal/explorer"
 	"tui-search/internal/theme"
 )
+
+// treeIndent is the per-depth-level indent, in cells (matches results.go's 2-col
+// match indent). Each nesting level adds this many leading cells; it is computed as
+// depth*treeIndent, never a literal per level (UI-SPEC §Spacing).
+const treeIndent = 2
 
 // treeRow is one flattened node of the file-explorer tree (RESEARCH Pattern 1):
 // its nesting depth (0 = the scoped-folder root), its display name and absolute
@@ -20,6 +29,7 @@ type treeRow struct {
 	isDir    bool
 	expanded bool
 	loading  bool
+	errored  bool // rg could not read this dir (exit 2) → "(permission denied)" status row
 }
 
 // Tree is the file-explorer's virtualized flattened-rows model — the second render
@@ -86,6 +96,40 @@ func (t *Tree) SetRoot(path string) {
 		isDir:    true,
 		expanded: true, // the root is always open so its children are visible
 	}}
+}
+
+// SetMissingRoot marks the scoped root as absent/unreadable on disk (D-08): the app
+// detects the folder is gone and the tree renders a "folder missing" notice pointing
+// at the ctrl+f recovery instead of an empty box. It clears all rows and cursor state.
+func (t *Tree) SetMissingRoot(path string) {
+	t.root = path
+	t.missing = true
+	t.rows = nil
+	t.cursor = 0
+	t.scrollOffset = 0
+	t.loadTokens = make(map[string]int)
+}
+
+// SetDirError marks the directory at path as a permission/read error (rg exit 2),
+// clearing its loading flag and dropping any children so View renders a
+// "(permission denied)" status row at child indent. Stale reads (epoch older than
+// the path's current load token) and absent paths are dropped, mirroring
+// InsertChildren's D-06 guard.
+func (t *Tree) SetDirError(path string, epoch int) {
+	if epoch < t.loadTokens[path] {
+		return
+	}
+	for i := range t.rows {
+		if t.rows[i].path != path {
+			continue
+		}
+		t.rows[i].loading = false
+		t.rows[i].errored = true
+		end := t.descendantEnd(i)
+		t.rows = append(t.rows[:i+1], t.rows[end:]...)
+		t.clampCursor()
+		return
+	}
 }
 
 // bodyHeight is the pure viewport height for the tree body. Unlike Results the tree
@@ -237,6 +281,7 @@ func (t *Tree) InsertChildren(path string, kids []explorer.Child, epoch int) {
 		return // parent gone (re-rooted / collapsed away)
 	}
 	t.rows[pi].loading = false
+	t.rows[pi].errored = false // a successful read clears a prior permission error
 
 	parentDepth := t.rows[pi].depth
 	end := t.descendantEnd(pi)
@@ -298,4 +343,174 @@ func (t Tree) Selected() (path string, isDir bool, ok bool) {
 	}
 	row := t.rows[vis[t.cursor]]
 	return row.path, row.isDir, true
+}
+
+// --- Layout + render -------------------------------------------------------
+
+// View renders the bordered tree pane into the SAME left-bottom box region as the
+// results pane (no new pane). Focus changes ONLY the border color (D-08/D-09) via the
+// shared paneStyle/paneOuter helpers. The body is virtualized — only the visible row
+// slice is painted (O(viewport)). A missing root shows the recovery notice; an empty
+// workspace (no root) reuses the verbatim D-04 add-a-folder prompt.
+func (t Tree) View(focused bool) string {
+	style := paneStyle(t.styles, focused).Width(paneOuter(t.width))
+	if t.height > 0 {
+		style = style.Height(paneOuter(t.height))
+	}
+
+	var body string
+	switch {
+	case t.missing:
+		body = t.renderMissingRoot()
+	case len(t.rows) == 0:
+		body = t.renderEmptyWorkspace()
+	default:
+		body = t.renderBody(t.bodyHeight())
+	}
+	return style.Render(body)
+}
+
+// renderEmptyWorkspace reuses the VERBATIM results.go empty-workspace copy (D-04
+// parity) so the two view-modes speak identically — the tree never authors new copy.
+func (t Tree) renderEmptyWorkspace() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		t.styles.Base.Render("No folders in this workspace"),
+		t.styles.Banner.Render("Press f to add a folder to search."),
+	)
+}
+
+// renderMissingRoot composes the two-line missing-root notice (D-08): a calm-cyan
+// warning heading plus the ctrl+f recovery sub-line, mirroring the Phase 4
+// two-line empty-workspace pattern. It never dead-ends — it points at the fix.
+func (t Tree) renderMissingRoot() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		t.styles.Missing.Render("folder missing"),
+		t.styles.Banner.Render("Check the folder still exists, or pick another with ctrl+f."),
+	)
+}
+
+// renderBody paints only rows[start : start+bodyHeight] of the VISIBLE projection —
+// the virtualization (render cost O(bodyHeight)). A non-selectable status row
+// ("(empty)"/"(permission denied)") is emitted at child indent beneath its dir so
+// the surrounding tree stays visible. Copied in shape from results.go renderBody.
+func (t Tree) renderBody(bodyHeight int) string {
+	vis := t.visibleRows()
+	start := t.scrollOffset
+	if maxStart := len(vis) - bodyHeight; start > maxStart {
+		start = maxStart
+	}
+	if start < 0 {
+		start = 0
+	}
+	end := start + bodyHeight
+	if end > len(vis) {
+		end = len(vis)
+	}
+
+	bodyWidth := t.width
+	if bodyWidth < 1 {
+		bodyWidth = 1
+	}
+
+	var lines []string
+	for i := start; i < end; i++ {
+		ri := vis[i]
+		row := t.rows[ri]
+		lines = append(lines, t.renderRow(row, i == t.cursor, bodyWidth))
+		if status := t.statusLine(ri, row); status != "" {
+			lines = append(lines, status)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderRow renders one tree row: a depth*2 indent, a fixed 2-cell prefix column
+// (▾ / ▸ for an expanded/collapsed dir, two spaces for a file), then the label (a
+// trailing "/" on dirs). Every label passes through stripControls BEFORE styling so
+// a crafted filename cannot emit terminal escapes (T-51-04 / V5). The style is
+// TreeSelected for the cursored row, else TreeDir/TreeFile. A loading dir appends one
+// gap cell + the injected spinner frame. Every glyph is single-cell (▾/▸ only — no
+// emoji, per the commit-66a8006 alignment regression).
+func (t Tree) renderRow(row treeRow, selected bool, bodyWidth int) string {
+	prefix := "  " // file: two-space alignment column (fixed-width prefix, no ragged edge)
+	if row.isDir {
+		if row.expanded {
+			prefix = "▾ "
+		} else {
+			prefix = "▸ "
+		}
+	}
+
+	label := stripControls(row.name) // untrusted filename display data (T-51-04)
+	if row.isDir {
+		label += "/"
+	}
+	text := strings.Repeat(" ", row.depth*treeIndent) + prefix + label
+
+	style := t.styles.TreeFile
+	if row.isDir {
+		style = t.styles.TreeDir
+	}
+	if selected {
+		style = t.styles.TreeSelected
+	}
+
+	if bodyWidth > 0 {
+		text = truncateCells(text, bodyWidth)
+	}
+	rendered := style.Render(text)
+	if row.loading && t.spinnerView != "" {
+		rendered += " " + t.spinnerView // one gap cell + the spinner frame
+	}
+	return rendered
+}
+
+// statusLine returns the non-selectable status row rendered at child indent beneath
+// an expanded directory, or "" when none applies. A permission error yields
+// "(permission denied)" (calm-cyan warning); an expanded, done-loading dir with no
+// children yields "(empty)" (muted banner). A still-loading dir has no status row —
+// its spinner is shown on the dir row itself.
+func (t Tree) statusLine(ri int, row treeRow) string {
+	if !row.isDir || !row.expanded {
+		return ""
+	}
+	childIndent := strings.Repeat(" ", (row.depth+1)*treeIndent)
+	if row.errored {
+		return t.styles.Missing.Render(childIndent + "(permission denied)")
+	}
+	if row.loading {
+		return ""
+	}
+	if t.descendantEnd(ri) == ri+1 { // no descendant rows → empty directory
+		return t.styles.Banner.Render(childIndent + "(empty)")
+	}
+	return ""
+}
+
+// stripControls removes ANSI escape sequences then drops any remaining control
+// characters — C0 (incl. a bare ESC 0x1b), DEL (0x7f), and the 8-bit C1 controls
+// (U+0080–U+009F, incl. the 8-bit CSI U+009B) — while preserving tabs. It is the
+// tree's row-label sanitizer (T-51-04 / V5): filenames are untrusted display data, so
+// a crafted name cannot emit a terminal escape. The logic is IDENTICAL to
+// preview/load.go stripControls, replicated here so panes never imports preview.
+func stripControls(s string) string {
+	s = ansi.Strip(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '\t' {
+			b.WriteRune(r)
+			continue
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
