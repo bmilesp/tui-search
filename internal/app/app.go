@@ -366,6 +366,23 @@ func (m *Model) reRootTree() {
 	m.treeEpoch++
 }
 
+// openPlainFile opens path into the preview from the TOP of the file with normal
+// syntax highlighting and NO match highlight (D-10). It is the tree-open seam: unlike
+// selectAndLoad it NEVER routes through the D-30 replaced preview, so a tree open always
+// shows the plain on-disk bytes even while a replacement is pending (D-11). It builds a
+// synthetic search.Match{Path, LineNumber:1} with nil Submatches (LineNumber:1 clamps the
+// preview to the top; nil Submatches means no highlighted span), bumps previewEpoch so a
+// slower prior load is dropped by the Update-side stale guard, and returns preview.LoadCmd.
+// Setting m.selected/m.hasSelected also makes Ctrl+O (openSelected) open the tree-selected
+// file for free (D-12).
+func (m Model) openPlainFile(path string) (tea.Model, tea.Cmd) {
+	m.selected = search.Match{Path: path, LineNumber: 1} // synthetic, no submatches → no highlight
+	m.hasSelected = true
+	m.previewEpoch++
+	cmd := preview.LoadCmd(m.previewEpoch, m.selected, m.lastInnerW, m.lastInnerH, m.chromaStyle)
+	return m, cmd
+}
+
 // selectAndLoad is the single reusable selection→load seam (D-02): it records the
 // selection, bumps previewEpoch (so a slower prior load is dropped by the
 // Update-side stale guard — Pitfall 6), and returns the load tea.Cmd that reads +
@@ -947,7 +964,7 @@ func (m Model) handleTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.Submit):
-		_, isDir, expanded, ok := m.tree.CursorRow()
+		path, isDir, expanded, ok := m.tree.CursorRow()
 		if !ok {
 			return m, nil
 		}
@@ -956,12 +973,12 @@ func (m Model) handleTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.tree.CollapseCursor()
 				return m, nil
 			}
-			if path, ok := m.tree.ExpandCursor(m.treeEpoch); ok {
-				return m, explorer.ListDirCmd(m.treeEpoch, path)
+			if p, ok := m.tree.ExpandCursor(m.treeEpoch); ok {
+				return m, explorer.ListDirCmd(m.treeEpoch, p)
 			}
 			return m, nil
 		}
-		return m, nil // Enter on a file opens the preview — wired in Task 2 (openPlainFile)
+		return m.openPlainFile(path) // Enter on a file → plain top-of-file preview (D-10/D-11)
 	}
 	return m, nil
 }
