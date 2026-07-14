@@ -1086,10 +1086,6 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// empty<->non-empty transition (which flips the forced -s case mode) can be detected
 	// after the field updates and a search re-run armed.
 	replaceWasActive := m.searchbar.Replacement() != ""
-	// Symmetric counterpart to D-02: capture whether the QUERY was non-empty BEFORE this
-	// keystroke so the non-empty→empty transition (deleting the last search character) can
-	// be detected after the field updates and used to auto-switch back to the explorer view.
-	queryWasNonEmpty := m.searchbar.Query() != ""
 	typeCmd := m.searchbar.Update(msg)
 
 	// Typing in the replace field ARMS the debounced derive (D-02): the inline diff
@@ -1127,14 +1123,15 @@ func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// (the app launches in explorer view, D-01). Editing globs/toggles while a query
 		// exists likewise keeps the results view — a pure state set, no recompute.
 		//
-		// SYMMETRIC COUNTERPART (05.1-04 checkpoint): when editing the QUERY field clears it
-		// (non-empty→empty — the user deleted the last search character), auto-switch BACK to
-		// the explorer tree instead. It fires ONLY on the query field's non-empty→empty
-		// transition, so it never fights D-02 (a still-non-empty query stays in results) and a
-		// glob edit never triggers it. Like D-02 / Ctrl+E it is a PURE view-mode set — nothing
-		// in the results or tree is recomputed or cleared, so both views' state survives (D-04).
-		// If the tree is already active this simply re-sets viewExplorer — a harmless no-op.
-		if m.searchbar.SubFocus() == panes.SubQuery && queryWasNonEmpty && m.searchbar.Query() == "" {
+		// SYMMETRIC COUNTERPART (05.1-04 checkpoint, STATELESS): the query→view rule is decided
+		// PURELY by whether the query field is empty AFTER this edit — not by a non-empty→empty
+		// transition. An empty query field ⇒ explorer; a non-empty one ⇒ results (D-02). This
+		// makes ANY number of backspaces on an already-empty query keep (or return to) the
+		// explorer view: the transition-only rule bounced the view back to results on an extra
+		// backspace (empty→empty), the reported defect. A glob edit never touches the query field,
+		// so it always keeps results. Like D-02 / Ctrl+E it is a PURE view-mode set — nothing in
+		// the results or tree is recomputed or cleared, so both views' state survives (D-04).
+		if m.searchbar.SubFocus() == panes.SubQuery && m.searchbar.Query() == "" {
 			m.viewMode = viewExplorer
 		} else {
 			m.viewMode = viewResults
