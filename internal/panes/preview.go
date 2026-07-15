@@ -104,7 +104,22 @@ type Preview struct {
 	matchLine1 int                // 1-based matched line to center on
 	submatches []search.ByteRange // byte offsets of the opened match on matchLine1
 	notice     string             // "" or a degrade copy string (D-08/D-09)
+	gutterW    int                // current gutter number+marker width (set by installContent; hit-testing)
+
+	// mouse text-selection state (drag-to-select + Ctrl+Shift+C copy). Anchor is
+	// where the drag began; head follows the pointer. Both are (line, cell)
+	// positions against the TAB-EXPANDED content, matching the painter's cell
+	// space. selActive is true only while the button is held (drag in progress);
+	// a selection with anchor==head is empty (a plain click selects nothing).
+	selActive bool
+	selAnchor selPos
+	selHead   selPos
+	selHas    bool
 }
+
+// selPos is a (content line index, cell column) position in the preview's
+// tab-expanded cell space — the same space the match-block painter uses.
+type selPos struct{ Line, Cell int }
 
 // NewPreview builds the preview shell from the injected Styles, seeding the
 // viewport with the empty-state copy.
@@ -144,6 +159,7 @@ func (p *Preview) Load(msg preview.PreviewLoadedMsg) {
 	p.matchLine1 = msg.LineNumber
 	p.submatches = msg.Submatches
 	p.notice = msg.Notice
+	p.resetSelection() // new content — any prior selection is stale
 
 	p.installContent()
 	p.centerOnMatch()
@@ -159,6 +175,7 @@ func (p *Preview) Recenter(lineNumber int, submatches []search.ByteRange) {
 	}
 	p.matchLine1 = lineNumber
 	p.submatches = submatches
+	p.resetSelection() // opening a different match discards the old selection
 	p.installContent() // gutter marker depends on the matched line
 	p.centerOnMatch()
 	p.repaintVisible()
@@ -171,6 +188,7 @@ func (p *Preview) SetError(_ preview.PreviewErrMsg) {
 	p.loaded = false
 	p.lines = nil
 	p.baseLines = nil
+	p.resetSelection()
 }
 
 // YOffset exposes the viewport's vertical scroll position so the center-on-match
@@ -216,6 +234,8 @@ func (p *Preview) installContent() {
 	if gutterW > gutterMaxWidth {
 		gutterW = gutterMaxWidth
 	}
+
+	p.gutterW = gutterW // stashed for the mouse hit-test (LineCellAt)
 
 	matchIdx := p.matchLine1 - 1 // 0-based index of the matched line
 	styles := p.styles
@@ -331,6 +351,19 @@ func (p *Preview) repaintVisible() {
 	matchIdx := p.matchLine1 - 1
 	for i := top; i < bottom; i++ {
 		ranges := p.cellRangesFor(i, matchIdx, term)
+		// Splice the mouse selection in with PRIORITY over the match blocks: clip
+		// every active/dim block against the selection span so the selection band
+		// reads continuously across matches (the painter skips overlapping ranges,
+		// so precedence must be resolved here, mirroring the active-over-dim rule).
+		if cs, ce, ok := p.selectionCellsFor(i); ok {
+			clipped := make([]cellBlock, 0, len(ranges)+1)
+			for _, r := range ranges {
+				for _, part := range clipAgainst(r.Start, r.End, cs, ce) {
+					clipped = append(clipped, cellBlock{Start: part.Start, End: part.End, Active: r.Active})
+				}
+			}
+			ranges = append(clipped, cellBlock{Start: cs, End: ce, Selection: true})
+		}
 		if len(ranges) == 0 {
 			continue
 		}
@@ -369,10 +402,13 @@ func (p *Preview) openedTerm() string {
 }
 
 // cellBlock is a half-open [Start,End) cell range to highlight, plus whether it is
-// the opened (active/bright) span or a dim visible occurrence.
+// the opened (active/bright) span, a dim visible occurrence, or the mouse
+// text-selection band (Selection wins over both where it overlaps — repaintVisible
+// clips the match blocks against it before painting).
 type cellBlock struct {
 	Start, End int
 	Active     bool
+	Selection  bool
 }
 
 // cellRangesFor computes the highlight cell ranges for content line index i. The
@@ -560,7 +596,7 @@ func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
 			out.WriteString(ansi.Cut(line, cursor, r.Start))
 		}
 		span := ansi.Cut(line, r.Start, r.End)
-		open := blockOpenSGR(s, r.Active)
+		open := blockOpenSGR(s, r)
 		// Re-assert the block bg after every embedded Chroma reset so the accent
 		// background persists across token boundaries (CR-01 / D-03 Option B).
 		span = reassertBlockBg(span, open)
@@ -575,14 +611,17 @@ func paintLineBlocks(s theme.Styles, line string, ranges []cellBlock) string {
 	return out.String()
 }
 
-// blockOpenSGR returns the opening SGR escape of the match-block style (active =
-// MatchActive, dim = MatchVisible) by rendering a sentinel and taking the prefix up
-// to and including the first 'm' — the same extraction the pane test keys on. This
-// reads the background (and the role's inherited fg) from the injected Styles, so
-// no raw hex appears in this pane (SC-5).
-func blockOpenSGR(s theme.Styles, active bool) string {
+// blockOpenSGR returns the opening SGR escape of the block's style (selection =
+// SelectionBlock, active = MatchActive, dim = MatchVisible) by rendering a sentinel
+// and taking the prefix up to and including the first 'm' — the same extraction the
+// pane test keys on. This reads the background (and the role's inherited fg) from
+// the injected Styles, so no raw hex appears in this pane (SC-5).
+func blockOpenSGR(s theme.Styles, b cellBlock) string {
 	style := s.MatchVisible
-	if active {
+	switch {
+	case b.Selection:
+		style = s.SelectionBlock
+	case b.Active:
 		style = s.MatchActive
 	}
 	rendered := style.Render(" ")

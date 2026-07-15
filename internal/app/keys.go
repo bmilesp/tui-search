@@ -64,6 +64,9 @@ type keyMap struct {
 
 	// Phase 5.1 (file-explorer) binding.
 	ExplorerToggle key.Binding // ctrl+e — toggle the bottom-left region between the file-explorer tree and the search results (D-03). Focus-independent (a Ctrl-combo is unambiguous even while a text field is focused, D-15) and isCtrlChord-robust (D-23). This binding is the single source of truth for the chord identity + the help-bar copy; isCtrlChord(msg,'e') is the Text-resilient matcher in the router.
+
+	// Preview text-selection copy binding.
+	CopySelection key.Binding // ctrl+shift+c (focus-independent) OR bare `c` on the focused preview — copy the mouse-drag text-selection to the clipboard (OSC 52 + system tool via the copyFn seam). The chord is matched via isCopyChord BEFORE the ctrl+c quit branch (it accepts the Kitty 'c'+shift AND the modifyOtherKeys/tmux shifted-'C' encodings) and is consumed even with nothing selected (inert + hint) so it never leaks into a text field. The bare `c` is the terminal-proof fallback (many emulators swallow ctrl+shift+c for their own copy; legacy encodings collapse it into the ctrl+c quit) — safe on the preview per D-15 (non-input pane).
 }
 
 // newKeyMap returns the default bindings. Key strings match the Bubble Tea v2
@@ -194,6 +197,10 @@ func newKeyMap() keyMap {
 			key.WithKeys("ctrl+e"),
 			key.WithHelp("ctrl+e", "explorer"),
 		),
+		CopySelection: key.NewBinding(
+			key.WithKeys("ctrl+shift+c", "c"),
+			key.WithHelp("ctrl+shift+c/c", "copy selection"),
+		),
 	}
 }
 
@@ -232,7 +239,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.SubFocusDown, k.SubFocusUp, k.MoveDown, k.MoveUp},
 		{k.ToggleCase, k.ToggleWord, k.ToggleRegex},
 		{k.PageDown, k.PageUp, k.GoTop, k.GoBottom, k.ExpandCollapse},
-		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.UndoTrigger, k.OpenFolders, k.CycleScope, k.OpenFile, k.ExplorerToggle},
+		{k.ReplaceTrigger, k.ExcludeMatch, k.ExcludeFile, k.UndoTrigger, k.OpenFolders, k.CycleScope, k.OpenFile, k.ExplorerToggle, k.CopySelection},
 		{k.NarrowLeft, k.WidenLeft, k.Quit},
 	}
 }

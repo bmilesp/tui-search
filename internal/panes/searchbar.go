@@ -429,7 +429,7 @@ func (b SearchBar) View(focused bool) string {
 	// the query (no blank row between — VS Code style). There is no toggle and no
 	// reserved-gap reflow; the search-bar height always budgets for the replace row.
 	parts := []string{
-		b.label("Query", SubQuery),
+		b.label("Search", SubQuery),
 		b.query.View(),
 		b.label("Replace", SubReplace),
 		b.replace.View(),

@@ -88,20 +88,36 @@ func paneAt(x, y, w, h, leftPct int) mouseZone {
 	return zoneResults
 }
 
+// previewLocal maps a frame coordinate onto the preview pane's INNER content
+// space (0,0 = the first cell inside the border): the right column starts at
+// LeftWidth, and the rounded border consumes one row/column on each side. The
+// Preview pane itself resolves the gutter, notice row, and scroll offset.
+func (m Model) previewLocal(x, y int) (int, int) {
+	lay := computeLayout(m.width, m.height, m.leftPct)
+	return x - lay.LeftWidth - 1, y - 1
+}
+
 // handleMouse routes a native Bubble Tea v2 mouse event (D-16). A LEFT click moves
 // focus to the clicked pane; clicking the (always-present, D-01 amended) replace
 // row focuses the replace field specifically — there is no reveal/open semantics
 // anymore. A mouse-wheel event over the results band scrolls the results cursor by
 // wheelStep rows; a wheel event over the PREVIEW band scrolls the preview viewport by
-// wheelStep lines (D-16 AMENDED). Mouse input NEVER opens a modal or fires apply — it
-// only moves focus or scrolls (T-05-11). Any event in zoneNone (help row / out of
-// bounds) is a no-op.
+// wheelStep lines (D-16 AMENDED). A left press in the PREVIEW band additionally
+// anchors a drag text-selection: motion events (cell-motion mode reports them only
+// while a button is held) extend it, release finishes it, and Ctrl+Shift+C copies
+// it (handleKey). Mouse input NEVER opens a modal or fires apply — it only moves
+// focus, selects text, or scrolls (T-05-11). Any event in zoneNone (help row / out
+// of bounds) is a no-op.
 func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch e := msg.(type) {
 	case tea.MouseClickMsg:
 		if e.Button != tea.MouseLeft {
 			return m, nil // only the left button focuses
 		}
+		// Any left press supersedes a previous preview selection: a press inside
+		// the preview re-anchors below; a press anywhere else discards it (the
+		// familiar editor convention — click away to deselect).
+		m.preview.ClearSelection()
 		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)
 		switch zone {
 		case zoneReplaceRow:
@@ -156,9 +172,32 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case zonePreview:
 			m.focus = FocusPreview
+			// Anchor a drag text-selection at the pressed cell (pane-local inner
+			// coords; the pane maps them through gutter/notice/scroll). A plain
+			// click leaves an EMPTY selection (anchor==head — nothing to copy);
+			// only dragging extends it via MouseMotionMsg below.
+			lx, ly := m.previewLocal(e.X, e.Y)
+			m.preview.StartSelectionAt(lx, ly)
 			return m, nil
 		}
 		return m, nil // zoneNone — no focus change
+
+	case tea.MouseMotionMsg:
+		// Cell-motion mode reports motion only while a button is held, so this is
+		// a drag. Extend the active preview selection to the pointer; coordinates
+		// outside the pane clamp to the nearest content line, so dragging past the
+		// edge keeps selecting (the pane guards inactive selections itself).
+		if e.Button == tea.MouseLeft && m.preview.SelectionActive() {
+			lx, ly := m.previewLocal(e.X, e.Y)
+			m.preview.ExtendSelectionTo(lx, ly)
+		}
+		return m, nil
+
+	case tea.MouseReleaseMsg:
+		// Button up finishes the drag; the highlighted selection (if any) persists
+		// for Ctrl+Shift+C. Releases from non-selection presses are no-ops.
+		m.preview.EndSelection()
+		return m, nil
 
 	case tea.MouseWheelMsg:
 		zone := paneAt(e.X, e.Y, m.width, m.height, m.leftPct)

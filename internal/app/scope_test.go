@@ -304,5 +304,42 @@ func scopeCycleKey() tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 }
 
+// TestEnterOnScopeOpensFoldersModal: with the SCOPE selector sub-focused, Enter
+// opens the manage-folders modal (the scope row is the folder affordance) and
+// does NOT launch a search. From any other sub-focus (the query field) Enter
+// still runs the search and never opens the modal.
+func TestEnterOnScopeOpensFoldersModal(t *testing.T) {
+	a, b := seedTwoFolders(t)
+	d := newScopeDriver(t, []string{a, b})
+	d.m.focus = FocusSearchBar
+	d.m.searchbar.SetQuery("foo")
+
+	// Enter from the QUERY sub-focus: runs the search, no modal.
+	d.m.searchbar.SetSubFocusForTest(panes.SubQuery)
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if d.m.modal != modalNone {
+		t.Fatalf("Enter on the query field must not open the folders modal")
+	}
+	if d.runs != 1 {
+		t.Fatalf("Enter on the query field must run the search: runs=%d", d.runs)
+	}
+
+	// Enter from the SCOPE sub-focus: opens the folders modal, launches nothing.
+	d.m.searchbar.SetSubFocusForTest(panes.SubFolderScope)
+	d.step(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if d.m.modal != modalFolders {
+		t.Fatalf("Enter on the scope selector must open the folders modal; got modal=%v", d.m.modal)
+	}
+	if d.runs != 1 {
+		t.Fatalf("Enter on the scope selector must NOT launch a search: runs=%d", d.runs)
+	}
+
+	// The modal owns input from here (the existing capture FSM): esc closes it.
+	d.step(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if d.m.modal != modalNone {
+		t.Fatalf("esc must close the folders modal opened from the scope row")
+	}
+}
+
 // ensure search import used even if a future edit drops a direct reference.
 var _ = search.ResultCap

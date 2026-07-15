@@ -211,6 +211,14 @@ type Model struct {
 	// (T-05-13-OPEN), mirroring startSearchFn/saveFn/applyFn/restoreFn.
 	openFileFn func(path string) error
 
+	// copyFn is the clipboard seam used by Ctrl+Shift+C (preview text-selection
+	// copy). It defaults to copyToClipboard (OSC 52 via tea.SetClipboard — the
+	// terminal-portable path that works over SSH — plus a best-effort detached
+	// system-clipboard tool: wl-copy/xclip/xsel/pbcopy). Tests inject a spy so the
+	// copied text is asserted with NO terminal escape emitted and NO external
+	// process launched, mirroring startSearchFn/saveFn/applyFn/openFileFn.
+	copyFn func(text string) tea.Cmd
+
 	// Phase 5.1 file-explorer slice.
 	viewMode  int        // viewExplorer | viewResults — which model paints the bottom-left region (D-01/D-03)
 	tree      panes.Tree // the file-explorer tree, the second render mode of the results region (no new pane)
@@ -337,6 +345,9 @@ func New(s theme.Styles, ws workspace.Workspace, dir string, corrupt bool) Model
 		// D-33: the ctrl+o opener seam defaults to the real OS opener (detached, argv-safe).
 		// Tests override it with a spy so no real process launches.
 		openFileFn: openInSystemApp,
+
+		// Ctrl+Shift+C copy seam: OSC 52 + best-effort system clipboard tool.
+		copyFn: copyToClipboard,
 
 		// Phase 5.1: launch in explorer view (D-01); reRootTree() below seeds the tree root
 		// from ScopePath() and bumps treeEpoch to its initial generation (D-05).
@@ -710,6 +721,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouse(msg)
 	case tea.MouseWheelMsg:
 		return m.handleMouse(msg)
+	case tea.MouseMotionMsg:
+		// Drag (cell-motion mode reports motion only while a button is held) —
+		// extends the preview text-selection (handleMouse guards the state).
+		return m.handleMouse(msg)
+	case tea.MouseReleaseMsg:
+		// Button up finishes a drag-selection; the highlight persists for copy.
+		return m.handleMouse(msg)
 	}
 	return m, nil
 }
@@ -732,7 +750,26 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// single source of truth for the chord identity + the help-bar copy. The flush
 	// runs the write synchronously and surfaces a failure to stderr rather than via a
 	// status message that tea.Quit would tear down before rendering (WR-02). This must
-	// stay the very first branch.
+	// stay the very first branch — bar the Ctrl+SHIFT+C copy guard directly above it:
+	// isCtrlChord only checks the Ctrl bit, so the shifted copy chord would otherwise
+	// fall into this quit branch and exit the app mid-copy.
+	//
+	// Ctrl+Shift+C — copy the preview's mouse text-selection to the clipboard. It
+	// needs terminal key disambiguation (Kitty keyboard protocol or XTerm
+	// modifyOtherKeys — Bubble Tea v2 requests both by default; a legacy terminal
+	// delivers ctrl+shift+c AS plain ctrl+c, which quits — the documented limitation,
+	// alongside terminals that swallow the chord for their own copy; a bare `c` on
+	// the focused preview is the terminal-proof fallback below). isCopyChord accepts
+	// every encoding the protocols produce ('c' with the Shift bit, or the SHIFTED
+	// rune 'C' — the XTerm modifyOtherKeys / tmux extended-keys form). The chord is
+	// CONSUMED even with nothing selected (inert + hint, mirroring the ctrl+z
+	// no-batch rule) so it never leaks a stray `c` into a focused text field. The
+	// copy itself flows through the copyFn seam (default: OSC 52 + best-effort
+	// system clipboard tool) so tests assert the copied text with NO terminal escape
+	// or external process.
+	if isCopyChord(msg) {
+		return m.copySelection()
+	}
 	if isCtrlChord(msg, 'c') {
 		return m, tea.Sequence(m.quitFlush(), tea.Quit)
 	}
@@ -760,9 +797,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// opens the modal — it falls through to the no-op pane switch in a non-input pane and
 	// stays literal text inside a focused field.
 	if isCtrlChord(msg, 'f') {
-		m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
-		m.modal = modalFolders
-		return m, nil
+		return m.openFolders()
 	}
 
 	// Ctrl+Z — the SOLE undo trigger (D-26 amended: the bare `u` undo is removed). It undoes
@@ -933,7 +968,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	default: // FocusPreview — quit is Ctrl+C only (D-28 amended), handled by the
-		// flush branch at the top of handleKey; nothing else is meaningful this phase.
+		// flush branch at the top of handleKey.
+		//
+		// Bare `c` — copy the mouse text-selection: the TERMINAL-PROOF fallback for
+		// Ctrl+Shift+C, which many emulators swallow for their own copy and legacy
+		// encodings collapse into the ctrl+c quit. A bare letter is safe here per the
+		// D-15 focus rule (the preview is a non-input pane, the same discipline as
+		// x/X on the results pane), and a drag just left the preview focused (a click
+		// focuses it), so drag → c copies with no extra navigation. Without a
+		// selection it falls through inert.
+		if msg.Code == 'c' && msg.Mod == 0 && m.preview.HasSelection() {
+			return m.copySelection()
+		}
 		return m, nil
 	}
 }
@@ -1025,6 +1071,14 @@ func (m Model) handleTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleSearchBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, m.keys.Submit):
+		// Enter on the SCOPE selector row opens the manage-folders modal instead of
+		// running the search: the scope row IS the folder affordance, so "act on the
+		// focused row" means managing the folders it selects among (the same modal
+		// Ctrl+F opens, via the same openFolders seam — re-validated on open, D-08).
+		// Every other sub-focus keeps Enter = run the search.
+		if m.searchbar.SubFocus() == panes.SubFolderScope {
+			return m.openFolders()
+		}
 		// Guard the empty query (WR-04): BuildArgs("") makes rg match every line,
 		// flooding to the 2000-cap on any large tree. Mirror afterControlChange.
 		return m.afterControlChange()
@@ -1257,6 +1311,15 @@ func openInSystemApp(path string) error {
 // there types a character; from the results/preview panes `f` opens the modal.
 func inTextField(f Focus) bool { return f == FocusSearchBar }
 
+// openFolders opens the manage-folders modal, re-validating the stored folders
+// first so missing ones are flagged on open (D-08). It is the single open seam
+// shared by Ctrl+F (focus-independent) and Enter on the scope selector row.
+func (m Model) openFolders() (tea.Model, tea.Cmd) {
+	m.foldersModal.SetFolders(workspace.ReValidate(m.foldersModal.FolderPaths()))
+	m.modal = modalFolders
+	return m, nil
+}
+
 // isCtrlChord reports whether msg is the Ctrl-combo for the given base letter
 // (e.g. ctrl+r / ctrl+z), matched by the decoded Code+Mod DIRECTLY rather than via
 // key.Matches/msg.String() (D-23 DEFECT FIX, T-05-25). THE REAL BUG: some terminals
@@ -1273,6 +1336,38 @@ func inTextField(f Focus) bool { return f == FocusSearchBar }
 // the help-bar copy; this helper is just the Text-resilient matcher in the router.
 func isCtrlChord(msg tea.KeyPressMsg, code rune) bool {
 	return msg.Mod&tea.ModCtrl != 0 && msg.Code == code
+}
+
+// isCopyChord reports whether msg is Ctrl+Shift+C in ANY of the encodings the
+// keyboard protocols produce. The Kitty protocol reports the UNSHIFTED rune with
+// the Shift bit (Code 'c', Mod ctrl|shift); XTerm modifyOtherKeys — the form tmux
+// extended-keys forwards — reports the SHIFTED rune (Code 'C'), sometimes with
+// only the Ctrl bit set since Shift is already consumed producing the capital.
+// Matching Code 'C' with Ctrl (shift bit optional) plus Code 'c' with Ctrl+Shift
+// covers both, and none of it collides with the plain ctrl+c quit (Code 'c', Mod
+// ctrl only). Like isCtrlChord, it matches the decoded Code/Mod directly — never
+// key.Matches/String() — so a stray Text field cannot break it (D-23).
+func isCopyChord(msg tea.KeyPressMsg) bool {
+	if msg.Mod&tea.ModCtrl == 0 {
+		return false
+	}
+	if msg.Code == 'C' {
+		return true // shifted-rune encoding (modifyOtherKeys / tmux extended-keys)
+	}
+	return msg.Code == 'c' && msg.Mod&tea.ModShift != 0
+}
+
+// copySelection is the shared copy action behind Ctrl+Shift+C (focus-independent)
+// and the bare `c` fallback on the focused preview: hand the selection to the
+// copyFn seam with a status confirmation, or surface the how-to hint when nothing
+// is selected. It never quits and never leaks the keystroke onward.
+func (m Model) copySelection() (tea.Model, tea.Cmd) {
+	if text := m.preview.SelectedText(); text != "" {
+		m.statusMsg = "selection copied to clipboard"
+		return m, m.copyFn(text)
+	}
+	m.statusMsg = "drag in the preview to select text, then ctrl+shift+c (or c) to copy"
+	return m, nil
 }
 
 // handleModalKey routes a keypress while the folders modal owns input (the capture

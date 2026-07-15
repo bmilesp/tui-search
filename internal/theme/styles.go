@@ -72,6 +72,14 @@ type Styles struct {
 	TreeDir      lipgloss.Style // dir label: AccentCyan bold
 	TreeFile     lipgloss.Style // file label: FgText
 	TreeSelected lipgloss.Style // cursored tree row: AccentLavender fg
+
+	// SelectionBlock is the mouse text-selection background in the preview pane:
+	// BACKGROUND-ONLY (no fg/weight), mirroring MatchVisible/MatchActive, so the
+	// SGR painter keeps the Chroma token foreground under the block. It reuses the
+	// existing BorderMuted anchor as a background (NO new raw hex — SC-5), the same
+	// surface treatment FileHeader established, so selected text reads as a muted
+	// gray-purple band distinct from the blue-toned match blocks.
+	SelectionBlock lipgloss.Style
 }
 
 // Theme returns the palette these Styles were derived from, so consumers that
@@ -121,6 +129,7 @@ func NewStyles(t Theme) Styles {
 		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true), // D-07 matched-line marker
 		MatchVisible:    base.Background(t.MatchBgDim),                 // D-04 dim match block (bg only)
 		MatchActive:     base.Background(t.MatchBgActive),             // D-04 bright match block (bg only)
+		SelectionBlock:  base.Background(t.BorderMuted),                // mouse selection block (bg only, no new hex)
 
 		// Phase 4 modal roles — one Theme accent → one style, no new colors (SC-5).
 		// The 2/1-cell interior padding from the UI-SPEC lives here (a theme.Styles
