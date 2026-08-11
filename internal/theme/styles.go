@@ -99,7 +99,10 @@ func (s Styles) Theme() Theme { return s.theme }
 // (D-09, no content dimming). HelpBar is the Base style; its signature sunset
 // gradient is applied per-rune at render time via GradientHelpBar (D-07/D-10).
 func NewStyles(t Theme) Styles {
-	base := lipgloss.NewStyle().Foreground(t.FgText).Background(t.BgCharcoal)
+	// Base is foreground-only (no filled background) so EVERY pane renders on the
+	// bare terminal background — the app adopts the terminal theme's bg instead of
+	// painting its own charcoal surface, and the layout reads uniform.
+	base := lipgloss.NewStyle().Foreground(t.FgText)
 	// One bordered base so focused/blurred can only diverge on border color (D-09).
 	pane := base.Border(lipgloss.RoundedBorder())
 	return Styles{
@@ -127,9 +130,9 @@ func NewStyles(t Theme) Styles {
 		// roles per D-07.
 		Gutter:          base.Foreground(t.BorderMuted).Faint(true),   // D-07 normal gutter
 		GutterMatchLine: base.Foreground(t.AccentLavender).Bold(true), // D-07 matched-line marker
-		MatchVisible:    base.Background(t.MatchBgDim),                 // D-04 dim match block (bg only)
+		MatchVisible:    base.Background(t.MatchBgDim),                // D-04 dim match block (bg only)
 		MatchActive:     base.Background(t.MatchBgActive),             // D-04 bright match block (bg only)
-		SelectionBlock:  base.Background(t.BorderMuted),                // mouse selection block (bg only, no new hex)
+		SelectionBlock:  base.Background(t.BorderMuted),               // mouse selection block (bg only, no new hex)
 
 		// Phase 4 modal roles — one Theme accent → one style, no new colors (SC-5).
 		// The 2/1-cell interior padding from the UI-SPEC lives here (a theme.Styles
@@ -146,8 +149,8 @@ func NewStyles(t Theme) Styles {
 		// context line (D-07). DiffExcluded reuses the existing BorderMuted anchor with
 		// strikethrough + faint for the D-09 excluded treatment Plan 05-03 consumes —
 		// NO new raw hex; excluded reuses the muted context color (SC-5).
-		DiffOldSpan:  base.Foreground(t.DiffOld),                                   // D-07 removed span (rose fg)
-		DiffNewSpan:  base.Foreground(t.DiffNew),                                   // D-07 added span (mint fg)
+		DiffOldSpan:  base.Foreground(t.DiffOld),                                     // D-07 removed span (rose fg)
+		DiffNewSpan:  base.Foreground(t.DiffNew),                                     // D-07 added span (mint fg)
 		DiffExcluded: base.Foreground(t.BorderMuted).Strikethrough(true).Faint(true), // D-09 excluded match/file
 
 		// D-19 file-group header surface: the FgText foreground on a BorderMuted
