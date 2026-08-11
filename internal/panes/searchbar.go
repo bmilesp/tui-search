@@ -547,7 +547,9 @@ func paneOuter(inner int) int {
 }
 
 // paneStyle picks the focused or blurred bordered style from the injected Styles
-// (the border color is the sole PANE focus indicator — D-08).
+// (the border color is the sole PANE focus indicator — D-08). No pane fills a
+// background — every pane renders on the bare terminal background so the app adopts
+// the terminal theme's bg uniformly.
 func paneStyle(s theme.Styles, focused bool) lipgloss.Style {
 	if focused {
 		return s.FocusedPane

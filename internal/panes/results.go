@@ -712,21 +712,25 @@ func (r Results) renderRow(row Row, selected bool, bodyWidth int) string {
 		if row.collapsed {
 			caret = "▸ "
 		}
-		text := caret + row.path
 		// D-19: file-group headers get a lighter themed BACKGROUND (FileHeader) so they
-		// read as a distinct band above their per-line rows. The label is cell-truncated
-		// to the pane width and the style fills the row to that width so the surface tone
-		// spans the whole header line (a selected header keeps the lavender SelectedRow
-		// foreground over the same surface so focus still reads).
+		// read as a distinct band above their per-line rows. The style fills the row to
+		// the pane width so the surface tone spans the whole header line (a selected
+		// header keeps the lavender SelectedRow foreground over the same surface so focus
+		// still reads).
 		style := r.styles.FileHeader
 		if selected {
 			style = r.styles.FileHeaderSelected
 		}
+		// The path is LEFT-truncated (keep the tail — the filename and nearest dirs, the
+		// most identifying part of a deep path) with a leading "…", instead of right-
+		// truncating which drops the filename. The caret stays pinned at the left.
+		path := row.path
 		if bodyWidth > 0 {
-			text = truncateCells(text, bodyWidth)
+			caretCells := len([]rune(caret))
+			path = truncateCellsLeft(path, bodyWidth-caretCells)
 			style = style.Width(bodyWidth)
 		}
-		return style.Render(text)
+		return style.Render(caret + path)
 	}
 
 	// Match row (D-17): a line-number gutter prefix, then ONE line of content,
@@ -863,6 +867,26 @@ func truncateCells(s string, maxCells int) string {
 		runes = runes[:maxCells]
 	}
 	return string(runes)
+}
+
+// truncateCellsLeft is truncateCells' mirror: it keeps the TAIL (rightmost runes)
+// and prefixes a leading "…" when the string is clipped, so a long/deep file path
+// keeps its most-identifying end (the filename and nearest dirs) visible instead of
+// losing it to right truncation. Newlines are stripped like truncateCells; a
+// maxCells < 1 yields "" and maxCells == 1 yields just the ellipsis.
+func truncateCellsLeft(s string, maxCells int) string {
+	if maxCells < 1 {
+		return ""
+	}
+	runes := []rune(strings.ReplaceAll(s, "\n", ""))
+	if len(runes) <= maxCells {
+		return string(runes)
+	}
+	if maxCells == 1 {
+		return "…"
+	}
+	// Reserve one cell for the leading ellipsis, keep the last maxCells-1 runes.
+	return "…" + string(runes[len(runes)-(maxCells-1):])
 }
 
 // gutterWidth is the fixed cell width of the right-aligned line-number column on

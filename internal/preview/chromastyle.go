@@ -46,8 +46,9 @@ func MiamiChromaStyle(t theme.Theme) *chroma.Style {
 	b.Add(chroma.LiteralNumber, numLit)
 	b.Add(chroma.Literal, numLit)
 
-	// Comments recede: muted gray-purple, italic.
-	b.Add(chroma.Comment, colorToHex(t.BorderMuted)+" italic")
+	// Comments recede but stay legible: a muted gray-purple lightened toward the
+	// body text (BorderMuted alone read too dark), italic.
+	b.Add(chroma.Comment, colorToHex(commentMuted(t))+" italic")
 
 	s, err := b.Build()
 	if err != nil {
@@ -76,6 +77,18 @@ func colorToHex(c color.Color) string {
 // body FgText so strings read as a calm pastel rather than neon (UI-SPEC §mapping).
 func stringPastel(t theme.Theme) color.Color {
 	return blend(t.SunsetPink, t.FgText, 0.35)
+}
+
+// commentMuted derives the Comment color: the muted gray-purple BorderMuted anchor
+// lightened well toward the body FgText so comments read clearly while still
+// receding below plain text. Raw BorderMuted was too dark — it read as near-black on
+// the charcoal base AND collided with the dim match-highlight block (a matched
+// comment vanished). Lightening past the halfway point keeps it legible on the
+// terminal bg AND on both match-block backgrounds while staying visibly dimmer than
+// FgText. Blending keeps all raw hex in theme.go (no new anchor — SC-5), mirroring
+// stringPastel.
+func commentMuted(t theme.Theme) color.Color {
+	return blend(t.BorderMuted, t.FgText, 0.55)
 }
 
 // blend linearly interpolates two colors in 8-bit sRGB space by t in [0,1]
