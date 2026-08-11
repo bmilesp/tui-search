@@ -16,8 +16,9 @@ import (
 
 // TestTreeMouse (D-12/D-16): a click in the results band selects the clicked tree row
 // and focuses the pane; a file-row click opens the plain file (openPlainFile) while a
-// dir-row click selects/focuses only; the wheel scrolls the tree in explorer view and
-// the results list in results view.
+// dir-row click toggles the folder open/closed to reveal its contents (same seam as
+// Enter); the wheel scrolls the tree in explorer view and the results list in results
+// view.
 func TestTreeMouse(t *testing.T) {
 	m := newRoutingModel(t) // explorer view, rooted at "."
 	m.tree.InsertChildren(".", []explorer.Child{
@@ -45,14 +46,28 @@ func TestTreeMouse(t *testing.T) {
 		t.Fatalf("clicking a file must bump previewEpoch: %d→%d", epochBefore, m.previewEpoch)
 	}
 
-	// Click the DIR row (visible index 1 → body offset 1): select + focus only, no open.
+	// Click the DIR row (visible index 1 → body offset 1): select + focus, and EXPAND
+	// the folder to reveal its contents (fires the off-loop ListDirCmd), mirroring Enter.
 	mm, cmd = m.handleMouse(mouseClick(3, treeBodyTopY+1))
 	m = mm.(Model)
 	if p, isDir, ok := m.tree.Selected(); !ok || p != dir1 || !isDir {
 		t.Fatalf("click should select dir1; got %q isDir=%v ok=%v", p, isDir, ok)
 	}
+	if cmd == nil {
+		t.Fatalf("clicking a collapsed tree DIR row should expand it and fire ListDirCmd; got nil cmd")
+	}
+	if _, _, expanded, ok := m.tree.CursorRow(); !ok || !expanded {
+		t.Fatalf("clicking a collapsed dir should mark it expanded; expanded=%v ok=%v", expanded, ok)
+	}
+
+	// Click the SAME (now-expanded) DIR row again: collapse it, no command.
+	mm, cmd = m.handleMouse(mouseClick(3, treeBodyTopY+1))
+	m = mm.(Model)
+	if _, _, expanded, ok := m.tree.CursorRow(); !ok || expanded {
+		t.Fatalf("clicking an expanded dir should collapse it; expanded=%v ok=%v", expanded, ok)
+	}
 	if cmd != nil {
-		t.Fatalf("clicking a tree DIR row selects/focuses only — no open (D-12); got cmd=%v", cmd)
+		t.Fatalf("collapsing a dir on click should fire no command; got cmd=%v", cmd)
 	}
 
 	// Wheel-down over the tree band scrolls the tree cursor (explorer view).

@@ -2,6 +2,8 @@ package app
 
 import (
 	tea "charm.land/bubbletea/v2"
+
+	"tui-search/internal/explorer"
 )
 
 // mouseZone is the pane a mouse coordinate maps to (D-16). zoneReplaceRow is the
@@ -134,8 +136,10 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// 0-based tree body-row offset (treeBodyTopY — the tree has no count header, so
 			// its body sits one row higher than the results body), select that row, and focus
 			// the pane. A click on a FILE row opens the plain on-disk file (openPlainFile,
-			// D-11); a click on a DIR row selects/focuses only. Results-mode click behavior
-			// below is untouched.
+			// D-11); a click on a DIR row TOGGLES it open/closed to reveal its contents —
+			// the same expand/collapse seam Enter uses (an expand fires the off-loop
+			// ListDirCmd stamped with treeEpoch, D-08). Results-mode click behavior below is
+			// untouched.
 			if m.viewMode == viewExplorer {
 				bodyRow := e.Y - treeBodyTopY
 				if bodyRow < 0 {
@@ -143,8 +147,19 @@ func (m Model) handleMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.tree.SelectBodyRow(bodyRow)
 				m.focus = FocusResults
-				if path, isDir, ok := m.tree.Selected(); ok && !isDir {
+				path, isDir, expanded, ok := m.tree.CursorRow()
+				if !ok {
+					return m, nil
+				}
+				if !isDir {
 					return m.openPlainFile(path)
+				}
+				if expanded {
+					m.tree.CollapseCursor() // click an open folder → collapse it
+					return m, nil
+				}
+				if p, ok := m.tree.ExpandCursor(m.treeEpoch); ok {
+					return m, explorer.ListDirCmd(m.treeEpoch, p) // click a closed folder → open + list
 				}
 				return m, nil
 			}
