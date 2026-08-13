@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -1707,8 +1708,8 @@ func (m Model) snapshotWorkspace() workspace.Workspace {
 			Case:     m.searchbar.CaseSensitive(),
 			Word:     m.searchbar.WholeWord(),
 			Regex:    m.searchbar.Regex(),
-			Scope:    m.searchbar.RememberedScope(),  // D-21: persist the selected per-folder scope (PERS-02)
-			Replace:  m.searchbar.Replacement(),      // D-28: persist the replace-field text VERBATIM (PERS-02) so the quit flush + autosave carry it; restored on launch
+			Scope:    m.searchbar.RememberedScope(), // D-21: persist the selected per-folder scope (PERS-02)
+			Replace:  m.searchbar.Replacement(),     // D-28: persist the replace-field text VERBATIM (PERS-02) so the quit flush + autosave carry it; restored on launch
 		},
 	}
 }
@@ -1969,7 +1970,43 @@ func (m Model) View() tea.View {
 	v := tea.NewView(content)
 	v.AltScreen = true                    // v2: alt-screen is a View field
 	v.MouseMode = tea.MouseModeCellMotion // v2: mouse is a View field
+	v.WindowTitle = m.windowTitle()       // terminal title tracks the app + search scope
 	return v
+}
+
+// appTitleName is the app-name prefix of the terminal title (the invocation the
+// user recognizes), kept distinct from the scope so the title reads
+// "./tui-search .../parent/leaf".
+const appTitleName = "./tui-search"
+
+// windowTitle builds the terminal window title: the app name plus a compact form of
+// the current search scope (its last two path segments), e.g.
+// "./tui-search .../symphonize/gild". With no folder in the workspace there is no
+// scope to show, so it is just the app name.
+func (m Model) windowTitle() string {
+	scope := m.searchbar.ScopePath()
+	if scope == "" {
+		return appTitleName
+	}
+	return appTitleName + " " + shortenScope(scope)
+}
+
+// shortenScope reduces an absolute folder path to its last two segments prefixed with
+// ".../" so the title stays compact while still identifying the folder — e.g.
+// "/home/bmilesp/projects/symphonize/gild" → ".../symphonize/gild". A path with two
+// or fewer segments is returned cleaned-but-unshortened.
+func shortenScope(path string) string {
+	cleaned := filepath.Clean(path)
+	var parts []string
+	for _, s := range strings.Split(cleaned, string(filepath.Separator)) {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if len(parts) <= 2 {
+		return cleaned
+	}
+	return ".../" + parts[len(parts)-2] + "/" + parts[len(parts)-1]
 }
 
 // helpBar renders the bottom help row: the Bubbles help component produces the
